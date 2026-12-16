@@ -115,6 +115,21 @@ export class CameraRig {
     this.s.focusH.snap(1.5);
     this.s.lead.snap(0);
     this.s.mix.snap(0);
+    // If a building stands between the lobby view and the hero, the glide
+    // would fly through it (and the inside of a building is solid ink), so
+    // start from a clear crane above the hero instead.
+    const c0 = cam.position, hx = ch.pos.x, hy = ch.altitude + 1.7, hz = ch.pos.z;
+    let blocked = g.world.buildingHeightAt(c0.x, c0.z) > c0.y;
+    for (let i = 1; i < 16 && !blocked; i++) {
+      const f = i / 16;
+      blocked = g.world.buildingHeightAt(hx + (c0.x - hx) * f, hz + (c0.z - hz) * f) > hy + (c0.y - hy) * f;
+    }
+    if (blocked) {
+      this.focus.set(hx, ch.altitude + 1.5, hz);
+      this.s.dist.snap(15); this.s.elev.snap(0.95); this.s.yaw.snap(0); this.s.fov.snap(60);
+      this.sinceBegin = 9;
+      this.occB = this.occK = Math.max(0.16, this.probe(g.camYaw, 0.95, 15) - 0.05);
+    }
     // a high establishing crane that settles onto the shoulder
     this.play('dropin', { in: 0.01, hold: 0.35, out: 1.9, keep: true, shot: () => ({ dist: 10, elev: 0.55, fov: 60, side: 0 }) });
     this.focus.y = Math.max(this.focus.y, ch.altitude);
@@ -586,12 +601,24 @@ export class CameraRig {
     const hx = lerp(ch.pos.x, this.focus.x, wB), hy = lerp(ch.altitude + 1.7 * scale, this.focus.y, wB), hz = lerp(ch.pos.z, this.focus.z, wB);
     // walls: pull in quickly (never see inside a building) but over a few
     // frames, never in one, so it reads as a dolly rather than a cut
-    let kB = 1;
     const steps = 12;
-    for (let i = 1; i <= steps; i++) {
-      const f = i / steps;
-      if (g.world.buildingHeightAt(hx + (cx - hx) * f, hz + (cz - hz) * f) > hy + (cy - hy) * f) { kB = Math.max(0.16, (i - 1.2) / steps); break; }
+    const wall = (tx, ty, tz) => {
+      for (let i = 1; i <= steps; i++) {
+        const f = i / steps;
+        if (g.world.buildingHeightAt(hx + (tx - hx) * f, hz + (tz - hz) * f) > hy + (ty - hy) * f) return Math.max(0.16, (i - 1.2) / steps);
+      }
+      return 1;
+    };
+    let kB = wall(cx, cy, cz);
+    // look ahead along the lens's own sweep round the hero, so it starts
+    // pulling in before it reaches a wall instead of spending frames inside
+    // it (the inside of a building's ink outline is solid black)
+    const rx0 = cx - hx, ry0 = cy - hy, rz0 = cz - hz;
+    if (this.relPrev && dt > 1e-4 && this.sinceBegin > 2.2) {
+      const la = Math.min(0.2 / dt, 14);
+      kB = Math.min(kB, wall(cx + (rx0 - this.relPrev.x) * la, cy + (ry0 - this.relPrev.y) * la, cz + (rz0 - this.relPrev.z) * la));
     }
+    (this.relPrev || (this.relPrev = new THREE.Vector3())).set(rx0, ry0, rz0);
     // tree canopies, bushes and hedges: drift in front of them more gently
     // (a moment of leaves is fine; a lurch isn't)
     const segLen = Math.hypot(cx - hx, cy - hy, cz - hz) || 1;

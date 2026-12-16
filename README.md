@@ -133,6 +133,27 @@ runs at half resolution and is added inside the grade pass, the composer keeps
 no second full-size buffer, the sky is drawn after the scene so its shader only
 runs where sky shows, and there is a single flash light.
 
+## Effects
+
+Every effect is built in layers, comic and real at once:
+
+- **Comic shapes** (`src/fx.js`): opaque, ink-outlined particles, ground
+  rings, starburst cards and impact words.
+- **Energy** (`src/energy.js`): what a camera would see, printed like a comic.
+  Glow halos with a white-hot core that blooms and an edge that breaks into
+  halftone print dots, pillars of light, drifting embers, 3D blast domes,
+  hard-angled lightning bolts, ribbon trails whose tails dissolve into dots,
+  and scars left on the ground (cracks that glow and cool, scorch, frost).
+- **Screen**: comic focus lines on impacts and at super speed, and a
+  split-second three-tone "impact frame" on the biggest hits (the grade pass
+  in `src/atmos.js`).
+
+`src/vfx.js` holds one recipe per game event (a hit, a kill, each power, the
+superhero landing, and so on), so the game fires each with a single call and
+the look of any moment can be tuned in one place. Everything is pooled and
+drawn in a handful of calls; idle pools are hidden, and effects far off in the
+haze are skipped.
+
 ## Asset catalog
 
 A browsable reference of every hero, building, prop, collectible, effect, icon

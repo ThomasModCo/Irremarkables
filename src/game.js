@@ -16,6 +16,9 @@ import { rand, randInt, pick, clamp, botName, weightedPick, RUNTIME } from './ut
 import { Platform } from './rollerz.js';
 import { CameraRig } from './camera.js';
 import { Atmosphere, POST_WANTED } from './atmos.js';
+import { Energy } from './energy.js';
+import { VFX } from './vfx.js';
+import { PILL_COLORS, POTION_COLORS } from './collectibles.js';
 
 const now = () => performance.now() / 1000;
 const TK_COLOR = 0xc07bff;
@@ -98,6 +101,10 @@ export class Game {
     // golden-hour light, sky, air and lens; and the camera that looks through them
     this.atmos = new Atmosphere({ scene: this.scene, renderer: this.renderer, camera: this.camera, world: this.world, fx: this.fx, touch: !RUNTIME.shadows });
     this.cam = new CameraRig(this, this.camera);
+    // the hyper-real layer of the effects (light, blast waves, scars) and the
+    // recipes that stage each moment with it
+    this.energy = new Energy(this.scene, this.renderer, this.camera);
+    this.vfx = new VFX(this);
     this.bams = new BamText(this.scene);
     this.collectibles = new Collectibles(this.scene, this.world);
     // the Rollerz platform: balance, stakes, and every round's payout
@@ -239,12 +246,14 @@ export class Game {
     this.fx.emit(x, y, z, { count: n, shape: 'puff', color: c1, color2: c2, speed: 3.2, life: 0.55, size: 1.7, gravity: 0.6, drag: 3.2, jitter: 0.35, grow: 1.8 });
   }
   // a punch connecting: starburst flash and a spray of sparks
-  hitFx(x, y, z, k = 1) {
+  hitFx(x, y, z, k = 1, mine = false) {
+    this.vfx.hit(x, y, z, k, mine);
     this.fx.burst(x, y, z, { color: FXC.speed, size: 1.9 * k, dur: 0.17 });
     this.fx.emit(x, y, z, { count: Math.round(6 * k), shape: 'spark', color: FXC.white, color2: FXC.speed, speed: 5, life: 0.3, size: 1.1 * k, gravity: -4, spin: 8 });
   }
   // fireball / big boom: fire tongues, rolling smoke, debris and a spiky shockwave
   explosionFx(x, y, z) {
+    this.vfx.explosion(x, y, z);
     this.fx.burst(x, y, z, { color: FXC.fire, size: 4.2, dur: 0.28 });
     this.fx.emit(x, y, z, { count: 26, shape: 'flame', color: FXC.fireHot, color2: FXC.fireDeep, speed: 11, life: 0.65, size: 3, gravity: 4, drag: 2.5 });
     this.fx.emit(x, y + 0.5, z, { count: 12, shape: 'puff', color: FXC.smoke, color2: FXC.smokeDark, speed: 4, life: 1.3, size: 2.6, gravity: 2.5, drag: 2, grow: 2.3, jitter: 0.8 });
@@ -376,6 +385,7 @@ export class Game {
         const nx = ch.pos.x + dx * k, nz = ch.pos.z + dz * k;
         if (!this.world.isBlocked(nx, nz)) {
           this.poof(ch.pos.x, 1.1, ch.pos.z, FXC.tele, FXC.teleDeep, 7);
+          this.vfx.blink(ch.pos.x, ch.pos.z, nx, nz);
           ch.pos.set(nx, 0, nz);
           this.poof(nx, 1.1, nz, FXC.tele, FXC.teleDeep, 7);
         }
@@ -519,6 +529,7 @@ export class Game {
         this.fx.burst(px, py, pz, { color: col, size: 2.0 });
       }
       this.fx.ring(px, pz, { color: col, maxR: 3, dur: 0.4 });
+      this.vfx.kill(px, py, pz, col, cause, byPlayer);
       this.sfxAt('kill', px, pz, byPlayer);
       const word = cause === 'fire' ? 'fire' : cause === 'shatter' ? 'shatter' : cause === 'slam' ? 'slam' : cause === 'squish' ? 'squish' : 'kill';
       this.bam(px, py + 0.4, pz, word, byPlayer ? 1 : 0.8);
@@ -652,6 +663,7 @@ export class Game {
     this.fx.ring(p.x, p.z, { color: power.color, maxR: 6, dur: 0.7, burst: true });
     this.fx.emit(p.x, 1, p.z, { count: 18, shape: 'spark', color: power.color, color2: deep(power.color), speed: 7, life: 0.8, size: 1.4, spin: 5 });
     this.poof(p.x, 0.5, p.z, FXC.white, power.color, 8);
+    this.vfx.dropIn(p.x, p.z, power.color);
     SFX.whoosh();
   }
 
@@ -685,6 +697,7 @@ export class Game {
     this.fx.ring(p.x, p.z, { color: power.color, maxR: 5, dur: 0.5 });
     this.fx.emit(p.x, 1.4, p.z, { count: 14, shape: 'spark', color: power.color, color2: deep(power.color), speed: 6, life: 0.7, size: 1.3, spin: 5 });
     this.poof(p.x, 1.0, p.z, FXC.white, power.color, 7);
+    this.vfx.switchPower(p.x, p.z, power.color);
     this.ui.announce(power.name.toUpperCase(), { dur: 1500, icon: power.id });
     SFX.morph();
   }
@@ -755,7 +768,7 @@ export class Game {
       }
       b.hp -= h.damage;
       b.ch.hitReaction();
-      this.hitFx(b.ch.pos.x, 1.4 + b.ch.altitude, b.ch.pos.z, 1);
+      this.hitFx(b.ch.pos.x, 1.4 + b.ch.altitude, b.ch.pos.z, 1, true);
       this.fx.addShake(0.1 + h.damage * 0.002);
       SFX.punch();
       if (b.hp <= 0) this.killBot(b, { byPlayer: true });
@@ -784,6 +797,7 @@ export class Game {
     this.projectiles.push({ pos: start, dir, speed: 26, life: 2.2, r: 0 });
     this.fx.addShake(0.3);
     this.cam.fireball();
+    this.vfx.fireballLaunch(start.x, start.y, start.z);
   }
 
   updateProjectiles(dt) {
@@ -792,6 +806,7 @@ export class Game {
       const pr = this.projectiles[i];
       pr.life -= dt;
       pr.pos.addScaledVector(pr.dir, pr.speed * dt);
+      this.vfx.fireball(pr, dt);
       this.fx.emit(pr.pos.x, pr.pos.y, pr.pos.z, { count: 3, shape: 'flame', color: FXC.fireHot, color2: FXC.fireDeep, speed: 2, life: 0.4, size: 2.6, gravity: 3, jitter: 0.3 });
       this.fx.emit(pr.pos.x, pr.pos.y, pr.pos.z, { count: 1, shape: 'dot', color: FXC.white, color2: FXC.fireHot, speed: 0.5, life: 0.12, size: 3.6, gravity: 0 });
       if (Math.random() < 0.4) this.fx.emit(pr.pos.x, pr.pos.y + 0.2, pr.pos.z, { count: 1, shape: 'puff', color: FXC.smoke, color2: FXC.smokeDark, speed: 0.6, life: 0.7, size: 1.3, gravity: 1.5, drag: 2, grow: 2 });
@@ -867,6 +882,7 @@ export class Game {
           SFX.whoosh();
           this.fx.ring(px, pz, { color: FXC.sky, maxR: 4, dur: 0.5 });
           this.dustRing(px, pz, FXC.sky, FXC.skyDeep, 10, 5);
+          this.vfx.takeoff(px, pz);
         }
         break;
       }
@@ -875,12 +891,14 @@ export class Game {
         SFX.whoosh();
         this.fx.ring(px, pz, { color: FXC.speed, maxR: 5, dur: 0.45 });
         this.fx.emit(px, 1, pz, { count: 10, shape: 'streak', color: FXC.speed, color2: FXC.speedDeep, speed: 9, life: 0.35, size: 1.3, gravity: 0, drag: 2, spread: 1.2 });
+        this.vfx.speedStart(ch);
         break;
       }
       case 'invisibility': {
         P.invisUntil = t + 5;
         SFX.invis();
         this.poof(px, py, pz, FXC.invis, FXC.invisDeep, 12);
+        this.vfx.invisibility(px, py, pz);
         for (const b of this.bots) if (b.target === 'player' && !(b.hunter && this.director.phase === 'strike')) b.target = null;
         break;
       }
@@ -894,6 +912,7 @@ export class Game {
         this.fx.ring(px, pz, { color: FXC.ice, maxR: 10, dur: 0.8, burst: true });
         this.fx.emit(px, 0.8, pz, { count: 22, shape: 'shard', color: FXC.ice, color2: FXC.iceDeep, speed: 13, life: 0.75, size: 1.25, gravity: -4, spread: 1.3, spin: 8 });
         this.dustRing(px, pz, FXC.frost, FXC.frostDeep, 12, 9, 1.4);
+        this.vfx.cryo(px, py, pz);
         this.fx.addShake(0.3);
         for (const b of this.bots) {
           if (b.ch.alive && !b.held && b.ch.pos.distanceTo(ch.pos) < 10 && Math.abs(b.ch.altitude - ch.altitude) < 4) {
@@ -919,6 +938,7 @@ export class Game {
         this.poof(nx, py, nz, FXC.tele, FXC.teleDeep, 11);
         this.fx.burst(nx, py, nz, { color: FXC.tele, size: 2.2 });
         this.fx.ring(nx, nz, { color: FXC.tele, maxR: 4, dur: 0.45 });
+        this.vfx.teleport(px, py, pz, nx, py, nz);
         break;
       }
       case 'xray': {
@@ -926,6 +946,7 @@ export class Game {
         this.world.setXray(true);
         this.collectibles.setXray(true);
         SFX.xray();
+        this.vfx.xray(px, py, pz);
         this.ui.flash();
         break;
       }
@@ -936,6 +957,7 @@ export class Game {
         SFX.morph();
         this.poof(px, py, pz, FXC.pink, FXC.pinkDeep, 14);
         this.fx.emit(px, py, pz, { count: 8, shape: 'spark', color: FXC.pink, color2: FXC.pinkDeep, speed: 5, life: 0.5, size: 1.2, spin: 6 });
+        this.vfx.shapeshift(px, py, pz);
         ch.setOpacity(1);
         const pitch = CONFIG.BLOCK + CONFIG.ROAD;
         const kind = pick(this.world.themeAt(Math.round(px / pitch), Math.round(pz / pitch)) === 'suburb'
@@ -957,6 +979,7 @@ export class Game {
           });
         }
         this.fx.ring(px, pz, { color: FXC.dupe, maxR: 5, dur: 0.5 });
+        this.vfx.duplicate(px, py, pz, this.clones.slice(-2).map((c) => c.ch.pos));
         break;
       }
     }
@@ -1043,6 +1066,7 @@ export class Game {
 
     // purple channel aura
     tk.auraT += dt;
+    this.vfx.telekinesis(ch, pos, dt);
     this.fx.emit(pos.x, pos.y + 1.2, pos.z, { count: 1, shape: 'spark', color: FXC.tk, color2: FXC.tkDeep, speed: 1.6, life: 0.5, size: 1.2, gravity: 2, jitter: 0.7, spin: 5 });
     if (tk.auraT > 0.3) {
       tk.auraT = 0;
@@ -1079,6 +1103,7 @@ export class Game {
         this.fx.addShake(0.35);
         this.fx.emit(pos.x, bobY + 1, pos.z, { count: 12, shape: 'spark', color: FXC.tk, color2: FXC.tkDeep, speed: 6, life: 0.5, size: 1.4, spin: 6 });
         this.fx.burst(pos.x, bobY + 1, pos.z, { color: FXC.tk, size: 1.8 });
+        this.vfx.tkThrow(pos.x, bobY + 1, pos.z);
       }
     }
   }
@@ -1136,6 +1161,7 @@ export class Game {
       if (th.mode === 'throw') {
         // trailing sparkle
         this.fx.emit(nx, Math.max(0.5, ny) + 1, nz, { count: 1, shape: 'streak', color: FXC.tk, color2: FXC.tkDeep, speed: 1.5, life: 0.3, size: 1.3 });
+        this.vfx.thrown(th, nx, Math.max(0, ny), nz);
         // mow down anyone in the flight path
         for (const other of [...this.bots]) {
           if (!other.ch.alive || other.held) continue;
@@ -1160,6 +1186,7 @@ export class Game {
             this.killBot(th.bot, { byPlayer: true, cause: 'slam' });
           } else {
             SFX.slam();
+            this.vfx.slam(nx, nz);
             this.fx.emit(nx, Math.max(0.5, ny), nz, { count: 12, shape: 'puff', color: FXC.dust, color2: FXC.dustDeep, speed: 6, life: 0.7, size: 1.9, gravity: 0, drag: 3, spread: 1.3 });
             this.fx.emit(nx, Math.max(0.5, ny), nz, { count: 10, shape: 'shard', color: 0xb8bec6, color2: 0x5d636c, speed: 9, life: 0.7, size: 1.1, gravity: -16, spin: 10 });
             this.world.removeLiftable(th.prop);
@@ -1203,7 +1230,8 @@ export class Game {
     this.hitstop(0.3, 0.28);
     this.atmos.flash(ch.pos.x, 1.5, ch.pos.z, FXC.gold, 34, 0.8, 24);
     this.atmos.kickFringe(0.045);
-    this.ui.flash();
+    this.vfx.landing(ch.pos.x, ch.pos.z);
+    if (!this.atmos.grade) this.ui.flash();   // the impact frame does this properly when the post chain runs
     this.fx.ring(ch.pos.x, ch.pos.z, { color: FXC.gold, maxR: 9, dur: 0.7, burst: true });
     this.fx.ring(ch.pos.x, ch.pos.z, { color: FXC.white, maxR: 5, dur: 0.5 });
     this.dustRing(ch.pos.x, ch.pos.z, FXC.dust, FXC.dustDeep, 18, 10);
@@ -1220,6 +1248,7 @@ export class Game {
   applyItem(it) {
     const P = this.player, t = now();
     SFX.pickup();
+    this.vfx.item(it.x, it.z, (it.kind === 'pill' ? PILL_COLORS : POTION_COLORS)[it.def.id] ?? FXC.gold);
     this.ui.announce(it.def.name.toUpperCase(), { dur: 1800, buff: it.def.id });
     if (it.kind === 'pill') {
       if (it.def.id === 'absorb') P.absorbUntil = t + it.def.duration;
@@ -1238,6 +1267,7 @@ export class Game {
         P.enlargeUntil = t + it.def.duration;
         P.ch.scaleTarget = 2.3;
         SFX.grow();
+        this.vfx.enlarge(P.ch.pos.x, P.ch.pos.z);
         this.fx.addShake(0.4);
       } else if (it.def.id === 'fireball') {
         P.fireballArmed = true;
@@ -1250,6 +1280,7 @@ export class Game {
         SFX.whoosh();
         this.fx.ring(P.ch.pos.x, P.ch.pos.z, { color: FXC.gold, maxR: 4, dur: 0.4 });
         this.dustRing(P.ch.pos.x, P.ch.pos.z, FXC.dust, FXC.dustDeep, 10, 5);
+        this.vfx.meteorLaunch(P.ch.pos.x, P.ch.pos.z);
       }
     }
   }
@@ -1269,6 +1300,7 @@ export class Game {
     this.fx.addShake(0.3);
     this.fx.emit(P.ch.pos.x, 1.4 + P.ch.altitude, P.ch.pos.z, { count: 6, shape: 'spark', color: FXC.hurt, color2: FXC.hurtDeep, speed: 4, life: 0.4, size: 1.2 });
     this.fx.burst(P.ch.pos.x, 1.4 + P.ch.altitude, P.ch.pos.z, { color: FXC.hurt, size: 1.4 });
+    this.vfx.hurt(P.ch.pos.x, 1.4 + P.ch.altitude, P.ch.pos.z);
     if (P.ch.propMesh) this.revealDisguise();   // a bin that says "oof" is no longer a bin
     if (P.ch.hp > 0) this.bam(P.ch.pos.x, 1.6 + P.ch.altitude, P.ch.pos.z, 'hurt');
 
@@ -1288,6 +1320,7 @@ export class Game {
         this.timescale = 0.35;
         this.ui.announce('ADRENALINE RUSH', { dur: 1400 });
         this.cam.adrenaline();
+        this.vfx.adrenaline(P.ch.pos.x, 1.3 + P.ch.altitude, P.ch.pos.z);
         this.ui.flash();
         SFX.whoosh();
         if (byBot) { byBot.target = null; byBot.repath = 4; }
@@ -1362,9 +1395,10 @@ export class Game {
       this.poof(b.ch.pos.x, 1.1, b.ch.pos.z, FXC.tele, FXC.teleDeep, 8);
       SFX.teleport();
     }
+    const ox = b.ch.pos.x, oz = b.ch.pos.z;
     b.ch.pos.set(s.x, 0, s.z);
     b.ch.altitude = this.player.ch.altitude > 2 ? this.player.ch.altitude : 0;
-    if (blink) this.poof(s.x, 1.1, s.z, FXC.tele, FXC.teleDeep, 8);
+    if (blink) { this.poof(s.x, 1.1, s.z, FXC.tele, FXC.teleDeep, 8); this.vfx.blink(ox, oz, s.x, s.z); }
   }
 
   updateHunt(dt) {
@@ -1442,13 +1476,14 @@ export class Game {
     this.slowmoUntil = performance.now() / 1000 + 2.0;
     SFX.death();
     this.fx.addShake(1.2);
-    this.ui.flash();
+    if (!this.atmos.grade) this.ui.flash();
     const c = P.ch.pos;
     const kc = killer ? killer.power.color : FXC.hurt;
     this.fx.emit(c.x, 1.4 + P.ch.altitude, c.z, { count: 22, shape: 'spark', color: kc, color2: deep(kc), speed: 9, life: 1.0, size: 1.6, spin: 6 });
     this.fx.emit(c.x, 1.2 + P.ch.altitude, c.z, { count: 10, shape: 'puff', color: FXC.white, color2: kc, speed: 3.5, life: 0.9, size: 2.2, gravity: 0.5, drag: 3 });
     this.fx.burst(c.x, 1.4 + P.ch.altitude, c.z, { color: FXC.hurt, size: 3, dur: 0.3 });
     this.fx.ring(c.x, c.z, { color: FXC.hurt, maxR: 7, dur: 0.8, burst: true });
+    this.vfx.death(c.x, 1.3 + P.ch.altitude, c.z);
     this.world.setXray(false);
     this.collectibles.setXray(false);
   }
@@ -1612,6 +1647,7 @@ export class Game {
     if (P.meteor) {
       const m = P.meteor;
       m.t += dt;
+      this.vfx.meteor(ch, m.phase, dt);
       ch.flying = true;   // float pose on the way up, prone dive on the way down
       if (m.phase === 'up') {
         ch.altitude = Math.min(CONFIG.METEOR_APEX, ch.altitude + dt * CONFIG.METEOR_APEX / CONFIG.METEOR_UP_TIME);
@@ -1641,6 +1677,7 @@ export class Game {
       const want = Math.max(CONFIG.FLIGHT_DECK, this.flightCeiling(ch, mx, mz));
       if (ch.altitude < want) ch.altitude = Math.min(want, ch.altitude + dt * CONFIG.FLIGHT_CLIMB);
       else ch.altitude = Math.max(want, ch.altitude - dt * CONFIG.FLIGHT_DESCEND);
+      if (moving) this.vfx.flying(ch);
       if (Math.random() < 0.6) {
         this.fx.emitDir(ch.pos.x, ch.altitude + 0.4, ch.pos.z, this._v1.set(-mx, 0, -mz),
           { count: 1, shape: 'streak', color: FXC.sky, color2: FXC.skyDeep, speed: 6, life: 0.35, size: 1.3, cone: 0.15, jitter: 0.35 });
@@ -1655,6 +1692,7 @@ export class Game {
 
     // speed streaks
     if (P.speedUntil > t && moving) {
+      this.vfx.speeding(ch, dt);
       this.fx.emitDir(ch.pos.x, 0.9, ch.pos.z, this._v1.set(-mx, 0.05, -mz),
         { count: 1, shape: 'streak', color: FXC.speed, color2: FXC.speedDeep, speed: 8, life: 0.3, size: 1.5, cone: 0.1, jitter: 0.5 });
       if (Math.random() < 0.35) this.fx.emit(ch.pos.x, 0.3, ch.pos.z, { count: 1, shape: 'puff', color: FXC.dust, color2: FXC.dustDeep, speed: 0.5, life: 0.4, size: 1.1, gravity: 0, drag: 3 });
@@ -1663,6 +1701,7 @@ export class Game {
     // flame cone (pyrokinesis channel)
     if (P.flameUntil > t) {
       const fxd = this._v1.set(Math.sin(ch.yaw), 0.05, Math.cos(ch.yaw));
+      this.vfx.flame(ch, fxd, dt);
       this.fx.emitDir(ch.pos.x + fxd.x, 1.3 + ch.altitude, ch.pos.z + fxd.z, fxd,
         { count: 6, shape: 'flame', color: FXC.fireHot, color2: FXC.fireDeep, speed: 15, life: 0.5, size: 2.6, cone: 0.22, gravity: 3 });
       this.fx.emitDir(ch.pos.x + fxd.x, 1.3 + ch.altitude, ch.pos.z + fxd.z, fxd,
@@ -1698,6 +1737,7 @@ export class Game {
     const got = this.collectibles.collectTokens(ch.pos.x, ch.pos.z, reach);
     if (got > 0) {
       P.tokens += got;
+      this.vfx.token(ch.pos.x, ch.pos.z);
       const gain = this.director.earn(got * this.director.bet * CONFIG.TOKEN_VALUE, 'token');
       SFX.coin();
       if (gain > 0) {
@@ -1807,7 +1847,7 @@ export class Game {
   }
 
   // Name tags are world-sized sprites. With the lens this close they'd fill the
-  // frame, so under ~12 m they hold a fixed on-screen size, and your own tag
+  // frame, so under ~18 m they hold a fixed on-screen size, and your own tag
   // only shows once the camera pulls well back (the ring marks you up close).
   updateLabels() {
     const cp = this.camera.position;
@@ -1815,7 +1855,7 @@ export class Game {
       const l = ch?.label;
       if (!l) return;
       const d = Math.hypot(ch.pos.x - cp.x, ch.altitude + ch.heightM - cp.y, ch.pos.z - cp.z);
-      let k = Math.min(1, d / 12);
+      let k = Math.min(1, d / 18);
       if (mine) k *= clamp((d - 8) / 5, 0, 1);
       l.scale.set(3.4 * k + 1e-4, 0.85 * k + 1e-4, 1);
     };
@@ -1842,7 +1882,8 @@ export class Game {
   // ================= MAIN UPDATE =================
 
   update(rawDt) {
-    const dt = Math.min(rawDt, 0.05) * this.timescale;
+    // (never negative: the first frame's timestamp can precede the loop's start)
+    const dt = Math.max(0, Math.min(rawDt, 0.05)) * this.timescale;
     this.time += dt;
 
     if (this.timescale < 1 && performance.now() / 1000 > this.slowmoUntil && this.state !== 'dying') {
@@ -1871,6 +1912,8 @@ export class Game {
     this.processHits();
     this.updateCorpses(dt);
     this.fx.update(dt);
+    this.energy.q = this.atmos.lite ? 0.6 : 1;
+    this.energy.update(dt);
     this.bams.update(dt);
 
     const input = this.controls.poll();

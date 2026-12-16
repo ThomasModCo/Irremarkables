@@ -102,6 +102,8 @@ const GradeShader = {
     uHigh: { value: new THREE.Vector3(0.028, 0.012, -0.022) },
     uFringe: { value: 0 },
     uAspect: { value: 1.7 },
+    uImpact: { value: 0 },
+    uImpactTint: { value: new THREE.Vector3(1, 0.85, 0.5) },
   },
   vertexShader: /* glsl */`
     varying vec2 vUv;
@@ -110,7 +112,8 @@ const GradeShader = {
     uniform sampler2D tDiffuse, tBloom;
     uniform float uBloom;
     uniform float uExposure, uSat, uContrast, uFringe, uAspect;
-    uniform vec3 uShadow, uHigh;
+    uniform vec3 uShadow, uHigh, uImpactTint;
+    uniform float uImpact;
     varying vec2 vUv;
     vec3 enc(vec3 c) { return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
     // scene + bloom (the bloom pass used to add this in its own full-screen pass)
@@ -133,6 +136,13 @@ const GradeShader = {
       col = mix(vec3(l), col, uSat);
       col = (col - 0.5) * uContrast + 0.5;
       col += uShadow * (1.0 - smoothstep(0.0, 0.55, l)) + uHigh * smoothstep(0.45, 1.0, l);
+      // impact frame: for a couple of frames on the biggest hits the picture
+      // snaps to three flat tones (ink, the hit's colour, paper), like a panel
+      if (uImpact > 0.001) {
+        float li = dot(col, vec3(0.299, 0.587, 0.114));
+        vec3 flat3 = li < 0.34 ? vec3(0.05, 0.04, 0.08) : (li < 0.8 ? uImpactTint : vec3(1.0, 0.98, 0.94));
+        col = mix(col, flat3, uImpact);
+      }
       col += (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;
       gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
     }`,
@@ -299,6 +309,18 @@ export class Atmosphere {
 
   kickFringe(a) { this.fringe = Math.min(0.06, this.fringe + a); }
 
+  // A two-tone comic "impact frame" for the biggest hits: about 0.1 s, and
+  // never more than one a second.
+  impactFrame(color, dur = 0.1) {
+    const now = performance.now() / 1000;   // real time: slow motion mustn't stretch it
+    if (!this.grade || now - (this.impactAt ?? -9) < 1) return;
+    this.impactAt = now;
+    this.impactDur = dur;
+    const c = this._ic || (this._ic = new THREE.Color());
+    c.set(color).convertLinearToSRGB();
+    this.grade.uniforms.uImpactTint.value.set(c.r, c.g, c.b);
+  }
+
   update(dt, { sprint = 0 } = {}) {
     this.time += dt;
     this.moteU.uTime.value = this.time;
@@ -308,6 +330,10 @@ export class Atmosphere {
       f.t += dt;
       const k = Math.max(0, 1 - f.t / f.dur);
       f.l.intensity = f.i * k * k;
+    }
+    if (this.grade) {
+      const a = performance.now() / 1000 - (this.impactAt ?? -9), d = this.impactDur || 0.1;
+      this.grade.uniforms.uImpact.value = a < d ? (a < d * 0.6 ? 0.85 : 0.85 * (1 - (a - d * 0.6) / (d * 0.4))) : 0;
     }
     this.fringe = Math.max(0, this.fringe - dt * 0.12);
     if (this.grade) this.grade.uniforms.uFringe.value = this.fringe + sprint * 0.018;

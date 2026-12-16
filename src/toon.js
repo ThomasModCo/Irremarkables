@@ -270,6 +270,22 @@ export function toonLights(world, renderer) {
   }
 }
 
+// heroes: a warm kicker on the silhouette edges that face the sun (the
+// cinematic back-light), plus a faint cool edge all round so a hero in shade
+// still separates from the street behind them
+export const KICKER_GLSL = /* glsl */`
+  {
+    vec3 vd = normalize(vViewPosition);
+    float r = 1.0 - max(dot(normal, vd), 0.0);
+    float edge = smoothstep(0.6, 0.68, r);
+    #if NUM_DIR_LIGHTS > 0
+      float toSun = dot(normal, directionalLights[0].direction);
+      outgoingLight += directionalLights[0].color * (0.26 * edge * smoothstep(-0.05, 0.35, toSun));
+    #endif
+    outgoingLight += vec3(0.55, 0.62, 1.0) * 0.07 * edge;
+  }
+  #include <opaque_fragment>`;
+
 // hard-edged rim light for characters and props (comic "kicker" light)
 export const RIM_GLSL = /* glsl */`
   {

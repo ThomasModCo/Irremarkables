@@ -11,7 +11,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { ANIM } from './animlib.js';
-import { gradientMap, RIM_GLSL, HERO_BANDS } from './toon.js';
+import { gradientMap, RIM_GLSL, KICKER_GLSL, HERO_BANDS } from './toon.js';
 
 export const AUTHORED = { heroes: {}, props: {} };
 if (typeof window !== 'undefined') window.__authored = AUTHORED;   // test / debug hook
@@ -214,9 +214,9 @@ function recolorMaterial(map, opts) {
       .replace('#include <common>', '#include <common>\n#define KEY_V ' + keyV.toFixed(3) + '\n#define KEY2_V ' + key2V.toFixed(3) + '\n' + RECOLOR_GLSL)
       .replace('#include <map_fragment>', `#include <map_fragment>
         diffuseColor.rgb = recolor(diffuseColor.rgb);`)
-      .replace('#include <opaque_fragment>', '#define RIM_STRENGTH ' + (opts.rim ?? 0.0).toFixed(2) + '\n' + RIM_GLSL);
+      .replace('#include <opaque_fragment>', opts.kicker ? KICKER_GLSL : '#define RIM_STRENGTH ' + (opts.rim ?? 0.0).toFixed(2) + '\n' + RIM_GLSL);
   };
-  m.customProgramCacheKey = () => 'recolor-' + keyV.toFixed(3) + '-' + key2V.toFixed(3) + '-' + (opts.rim ?? 0);
+  m.customProgramCacheKey = () => 'recolor-' + keyV.toFixed(3) + '-' + key2V.toFixed(3) + '-' + (opts.rim ?? 0) + (opts.kicker ? '-k' : '');
   return m;
 }
 
@@ -334,7 +334,7 @@ export function buildAuthoredRig(arch, P, asset) {
     const p = S[n].parent;
     if (p && bones[p]) bones[p].add(bones[n]);
   }
-  const mat = recolorMaterial(map, { keyHue: meta.suitHue ?? 0.62, keyWidth: meta.suitHueWidth ?? 0.07, keyV: meta.suitV ?? 0.75, skin: !!meta.skinRecolor, skinFrom: meta.skinFrom, skinHue: meta.skinHue, rim: 0, bands: HERO_BANDS, satLo: meta.satLo });
+  const mat = recolorMaterial(map, { keyHue: meta.suitHue ?? 0.62, keyWidth: meta.suitHueWidth ?? 0.07, keyV: meta.suitV ?? 0.75, skin: !!meta.skinRecolor, skinFrom: meta.skinFrom, skinHue: meta.skinHue, rim: 0, kicker: true, bands: HERO_BANDS, satLo: meta.satLo });
   // per-instance variation (same maths as instancePalette)
   const base = new THREE.Color(arch.palette.primary), hb = {}, hp = {};
   base.getHSL(hb); P.primary.getHSL(hp);

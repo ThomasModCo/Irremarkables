@@ -434,7 +434,9 @@ export class World {
     this.drift += dt * 0.004;
 
     // sun + sky follow the action
-    this.sun.position.set(focus.x + 60, 110, focus.z + 40);
+    const so = this.sunOffset;
+    if (so) this.sun.position.set(focus.x + so.x, so.y, focus.z + so.z);
+    else this.sun.position.set(focus.x + 60, 110, focus.z + 40);
     this.sun.target.position.set(focus.x, 0, focus.z);
     this.skyDome?.position.set(focus.x, 0, focus.z);
     if (this.clouds) {
@@ -531,6 +533,7 @@ export class World {
     const vc = [];
     vc.extra = []; // separate (textured) meshes, e.g. authored houses
     vc.inst = {};  // authored static props: id -> [Matrix4], merged per chunk below
+    vc.occ = [];   // soft view blockers (tree canopies, bushes, hedges) for the camera
     const towersCool = [];
     const towersWarm = [];
 
@@ -587,7 +590,7 @@ export class World {
     }
 
     this.scene.add(group);
-    return { cx, cz, theme, group, colliders, platforms, liftables, dressing };
+    return { cx, cz, theme, group, colliders, platforms, liftables, dressing, occluders: vc.occ };
   }
 
   buildSuburbBlock(ox, oz, vc, liftables, addCollider, addPlatform) {
@@ -623,7 +626,10 @@ export class World {
           this.placeAuthored(vc, 'fence', cxp - 2.6, 0, streetZ, 1, lz === 0 ? Math.PI : 0);
           this.placeAuthored(vc, 'fence', cxp + 2.6, 0, streetZ, 1, lz === 0 ? Math.PI : 0);
         } else if (Math.random() < 0.4 && hasAuthoredProp('hedge') && vc.inst) {
-          for (const o of [-3, 0, 3]) this.placeAuthored(vc, 'hedge', cxp + o, 0, streetZ, rand(0.95, 1.05), lz === 0 ? Math.PI : 0);
+          for (const o of [-3, 0, 3]) {
+            this.placeAuthored(vc, 'hedge', cxp + o, 0, streetZ, rand(0.95, 1.05), lz === 0 ? Math.PI : 0);
+            vc.occ.push({ x: cxp + o, z: streetZ, r: 1.6, y0: 0, y1: 1.9 });
+          }
         } else if (Math.random() < 0.4) {
           // white picket fence runs with a gate gap
           box(vc, 4.2, 0.55, 0.09, cxp - 2.6, 0.32, streetZ, 0xe8e6df);
@@ -633,6 +639,7 @@ export class World {
         } else if (Math.random() < 0.4) {
           // hedge row
           box(vc, 9, 0.7, 0.55, cxp, 0.4, streetZ, pick([0x3f7a30, 0x4f8f3a]), { shade: 0.12 });
+          for (const o of [-3, 0, 3]) vc.occ?.push({ x: cxp + o, z: streetZ, r: 1.6, y0: 0, y1: 1.6 });
         }
         // mailbox on the lawn beside the front walk (the gap in the fence),
         // kept inside the property line so it never lands out in the road
@@ -850,11 +857,13 @@ export class World {
   }
 
   shrub(vc, r, x, z) {
+    vc.occ?.push({ x, z, r: r * 1.2, y0: 0, y1: r * 2.2 });
     if (this.placeAuthored(vc, 'bush', x, 0, z, r / 0.55 * rand(0.9, 1.1), rand(0, Math.PI * 2))) return;
     blob(vc, r, x, r * 0.85, z, pick([0x4f8f3a, 0x5da245, 0x3f7a30]));
   }
 
   tree(vc, x, z, s, addCollider) {
+    vc.occ?.push({ x, z, r: 1.8 * s, y0: 1.0 * s, y1: 5.2 * s });   // the canopy (~3.4 m across at s = 1)
     const kinds = ['tree-round', 'tree-tall'].filter(hasAuthoredProp);
     if (kinds.length && vc.inst) {
       this.placeAuthored(vc, pick(kinds), x, 0, z, s * rand(0.9, 1.1), rand(0, Math.PI * 2));
@@ -1038,6 +1047,8 @@ export class World {
   }
 
   lamppost(vc, x, z) {
+    // thin: only counted when the camera picks which side to swing round to
+    vc.occ?.push({ x: x + 0.3, z, r: 0.45, y0: 0, y1: 5, thin: true });
     if (this.placeAuthored(vc, 'lamppost', x, 0, z, 1, Math.PI / 2)) return;   // model's arm points +Z, game's +X
     cylinder(vc, 0.07, 0.1, 4.6, 6, x, 2.3, z, 0x3a4048);
     box(vc, 1.1, 0.12, 0.25, x + 0.45, 4.6, z, 0x3a4048);
@@ -1198,6 +1209,43 @@ export class World {
         else pos.z += (dz >= 0 ? 1 : -1) * pz;
       }
     }
+  }
+
+  // How far along the segment A->B (0..1) the view first runs into a tree
+  // canopy, bush or hedge; 1 when it's clear. Each blocker is a vertical
+  // cylinder, so this is cheap enough to run for the camera every frame.
+  // pad widens every blocker (keeps a lens from sitting right in the leaves);
+  // thin ones (lamp posts) only count when asked for.
+  occlusionT(ax, ay, az, bx, by, bz, pad = 0, thin = false) {
+    let best = 1;
+    const dx = bx - ax, dy = by - ay, dz = bz - az;
+    const a = dx * dx + dz * dz;
+    if (a < 1e-6) return 1;
+    const cx = Math.round((ax + bx) / 2 / PITCH), cz = Math.round((az + bz) / 2 / PITCH);
+    for (let ix = cx - 1; ix <= cx + 1; ix++) {
+      for (let iz = cz - 1; iz <= cz + 1; iz++) {
+        const ch = this.chunks.get(ix + ':' + iz);
+        if (!ch?.occluders) continue;
+        for (const o of ch.occluders) {
+          if (o.thin && !thin) continue;
+          const fx = ax - o.x, fz = az - o.z;
+          const b = 2 * (fx * dx + fz * dz);
+          const R = o.r + pad;
+          const c = fx * fx + fz * fz - R * R;
+          if (c < 0) continue;                   // standing inside it: ignore
+          const disc = b * b - 4 * a * c;
+          if (disc <= 0) continue;
+          const sq = Math.sqrt(disc);
+          const t0 = (-b - sq) / (2 * a), t1 = (-b + sq) / (2 * a);
+          if (t0 >= best || t1 <= 0) continue;
+          const ta = Math.max(0, t0), tb = Math.min(1, t1);
+          const ya = ay + dy * ta, yb = ay + dy * tb;
+          if (Math.max(ya, yb) < o.y0 - pad || Math.min(ya, yb) > o.y1 + pad) continue;
+          best = Math.max(0, t0);
+        }
+      }
+    }
+    return best;
   }
 
   isBlocked(x, z, r = 0.8) {

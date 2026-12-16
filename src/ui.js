@@ -16,6 +16,8 @@ export class UI {
     this.hud = $('hud');
     this.results = $('results');
     this.switchOverlay = $('switch-overlay');
+    this.cine = $('cine');
+    this.cineOn = false;
 
     this.onPlay = null;
     this.onSwitchPick = null;
@@ -59,6 +61,13 @@ export class UI {
   }
 
   // The stakes the session offers (minor units), as stake chips.
+  // letterbox bars for the camera's big moments (landing, kill cam, death)
+  setCinematic(on) {
+    if (on === this.cineOn || !this.cine) return;
+    this.cineOn = on;
+    this.cine.classList.toggle('on', on);
+  }
+
   setPlayAmounts(amounts, defaultAmount) {
     this.amounts = amounts.slice();
     if (!this.amounts.includes(this.bet)) this.bet = defaultAmount ?? this.amounts[0] ?? null;

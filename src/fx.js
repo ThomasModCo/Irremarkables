@@ -132,6 +132,20 @@ void main() {
   gl_FragColor = vec4(col, 1.0);
 }`;
 
+// The effects were tuned drawing straight to the screen. Under the cinematic
+// post chain they render into a linear buffer that gets sRGB-encoded at the
+// end, so FX_LINEAR decodes them first and they look exactly the same.
+function linearOut(frag) {
+  return frag.replace('void main()', 'void fxMain()') + `
+void main() {
+  fxMain();
+#ifdef FX_LINEAR
+  vec3 c = gl_FragColor.rgb;
+  gl_FragColor.rgb = mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c));
+#endif
+}`;
+}
+
 // shockwave: a flat inked band on the ground that races out and thins away.
 // burst mode gives the outer edge comic spikes (explosions, landings).
 const RING_VERT = `
@@ -240,7 +254,7 @@ export class FX {
     };
     const mat = new THREE.ShaderMaterial({
       vertexShader: VERT,
-      fragmentShader: FRAG,
+      fragmentShader: linearOut(FRAG),
       uniforms: this.uniforms,
       transparent: false,
       depthWrite: true,
@@ -257,7 +271,7 @@ export class FX {
     const ringGeo = new THREE.PlaneGeometry(2, 2);
     for (let i = 0; i < 14; i++) {
       const m = new THREE.ShaderMaterial({
-        vertexShader: RING_VERT, fragmentShader: RING_FRAG,
+        vertexShader: RING_VERT, fragmentShader: linearOut(RING_FRAG),
         uniforms: { uColor: { value: new THREE.Color() }, uInk: { value: INK }, uK: { value: 0 }, uBurst: { value: 0 }, uScale: { value: 1 } },
         side: THREE.DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
       });
@@ -288,6 +302,15 @@ export class FX {
     this.shakeOffset = new THREE.Vector3();
     this._c = new THREE.Color();
     this._c2 = new THREE.Color();
+  }
+
+  // called by the atmosphere when the post chain turns on or off
+  setLinearOutput(on) {
+    const mats = [this.points.material, ...this.rings.map((r) => r.mesh.material)];
+    for (const m of mats) {
+      if (on) m.defines.FX_LINEAR = 1; else delete m.defines.FX_LINEAR;
+      m.needsUpdate = true;
+    }
   }
 
   _spawn(x, y, z, vx, vy, vz, o) {

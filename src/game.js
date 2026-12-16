@@ -14,6 +14,8 @@ import { UI } from './ui.js';
 import { SFX } from './audio.js';
 import { rand, randInt, pick, clamp, botName, weightedPick, RUNTIME } from './utils.js';
 import { Platform } from './rollerz.js';
+import { CameraRig } from './camera.js';
+import { Atmosphere } from './atmos.js';
 
 const now = () => performance.now() / 1000;
 const TK_COLOR = 0xc07bff;
@@ -78,9 +80,9 @@ export class Game {
     }
 
     this.scene = new THREE.Scene();
-    // far plane just past the fog end (142 m): nothing beyond it is visible anyway
-    this.camera = new THREE.PerspectiveCamera(68, 1, 0.1, 200);
-    this.baseFov = 68;
+    // far plane just past the fog end (~146 m): nothing beyond it is visible anyway
+    this.camera = new THREE.PerspectiveCamera(56, 1, 0.1, 200);
+    this.baseFov = 56;
 
     this.world = new World(this.scene);
     toonLights(this.world, this.renderer);
@@ -91,6 +93,9 @@ export class Game {
     });
     setCharacterWorld(this.world);
     this.fx = new FX(this.scene, this.renderer);
+    // golden-hour light, sky, air and lens; and the camera that looks through them
+    this.atmos = new Atmosphere({ scene: this.scene, renderer: this.renderer, camera: this.camera, world: this.world, fx: this.fx, touch: !RUNTIME.shadows });
+    this.cam = new CameraRig(this, this.camera);
     this.bams = new BamText(this.scene);
     this.collectibles = new Collectibles(this.scene, this.world);
     // the Rollerz platform: balance, stakes, and every round's payout
@@ -196,6 +201,7 @@ export class Game {
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    this.atmos.resize(w, h);
   }
 
   get focusPos() {
@@ -521,6 +527,11 @@ export class Game {
         (1 + Math.min(2, b.score / 200));
       const gain = this.director.earn(bounty, 'kill');
       this.player.kills++;
+      this.atmos.flash(px, py + 0.4, pz, b.power.color, 10, 0.35, 12);
+      if (!silent && cause !== 'fire' && b.ch.pos.distanceTo(this.player.ch.pos) < 12 && this.state === 'playing') {
+        if (this.cam.kill(b.ch)) this.hitstop(0.22, 0.09);
+        this.atmos.kickFringe(0.025);
+      }
       if (gain > 0) {
         const s = this.project(this._v1.set(px, py, pz));
         if (s) this.ui.popup(s.x, s.y, '+' + this.platform.format(gain), true);
@@ -627,10 +638,9 @@ export class Game {
     this.clearHunters();
     this.camYaw = ch.yaw + Math.PI;
     this.camPitch = 0.42;
-    // start the chase camera parked behind the hero rather than inheriting
-    // wherever the menu camera happened to be
-    this.camTarget.set(p.x, 1.6, p.z);
-    this.camPos.set(p.x - Math.sin(this.camYaw) * 8.5, 6.6, p.z - Math.cos(this.camYaw) * 8.5);
+    // no cut into the round: the lens glides from the lobby view down onto
+    // the hero's shoulder in one move
+    this.cam.begin();
     this.ui.showHUD(this.controls.isTouch);
     this.ui.setSwitches(this.player.switchesLeft);
     this.ui.setTotal(0, 0);
@@ -694,6 +704,26 @@ export class Game {
     for (const at of mv.hits) {
       this.pendingHits.push({ at: this.time + at, owner: 'player', damage: mv.damage, range: mv.range * ch.curScale, arc: mv.arc });
     }
+    this.cam.attack(ch.yaw, this.victimAhead(ch, mv.range * ch.curScale + 2.5), mv.duration);
+  }
+
+  // who a swing is aimed at: the nearest hero roughly in front
+  victimAhead(ch, reach) {
+    let best = null, bd = reach;
+    const fx = Math.sin(ch.yaw), fz = Math.cos(ch.yaw);
+    for (const b of this.bots) {
+      if (!b.ch.alive || b.held || !samePlane(b.ch, ch)) continue;
+      const dx = b.ch.pos.x - ch.pos.x, dz = b.ch.pos.z - ch.pos.z;
+      const d = Math.hypot(dx, dz);
+      if (d < bd && (dx * fx + dz * fz) / (d || 1) > 0.3) { bd = d; best = b; }
+    }
+    return best;
+  }
+
+  // a beat of slow motion (hit-stop) that ramps back to full speed
+  hitstop(scale, sec) {
+    this.timescale = Math.min(this.timescale, scale);
+    this.slowmoUntil = Math.max(this.slowmoUntil, performance.now() / 1000 + sec);
   }
 
   resolvePlayerHit(h) {
@@ -734,7 +764,11 @@ export class Game {
         if (Math.random() < 0.5) { b.target = 'player'; b.aggressive = true; }
       }
     }
-    if (hitAny) this.fx.addShake(0.12);
+    if (hitAny) {
+      this.fx.addShake(0.12);
+      this.cam.impact();
+      this.atmos.flash(ch.pos.x + fx * 1.6, ch.altitude + 1.5, ch.pos.z + fz * 1.6, 0xfff1c8, 7, 0.18, 9);
+    }
     if (P.ambushUntil) P.ambushUntil = 0;
   }
 
@@ -747,6 +781,7 @@ export class Game {
     this.projectiles = this.projectiles || [];
     this.projectiles.push({ pos: start, dir, speed: 26, life: 2.2, r: 0 });
     this.fx.addShake(0.3);
+    this.cam.fireball();
   }
 
   updateProjectiles(dt) {
@@ -776,6 +811,8 @@ export class Game {
       if (pr.life <= 0 || hitWall || hitBot || hitPlayer) {
         this.sfxAt('explosion', pr.pos.x, pr.pos.z, !fromBot);
         this.fx.addShake(0.8);
+        this.atmos.flash(pr.pos.x, pr.pos.y + 1, pr.pos.z, FXC.fireHot, 34, 0.6, 26);
+        if (this.state === 'playing' && this.player?.ch.alive) { this.cam.explosion(pr.pos.x, pr.pos.z); this.atmos.kickFringe(0.03); }
         this.explosionFx(pr.pos.x, pr.pos.y, pr.pos.z);
         this.bam(pr.pos.x, pr.pos.y + 0.5, pr.pos.z, 'boom', 1.2);
         for (const b of [...this.bots]) {
@@ -922,7 +959,15 @@ export class Game {
       }
     }
 
-    if (used) P.cds[power.id] = t + power.cooldown;
+    if (used) {
+      P.cds[power.id] = t + power.cooldown;
+      this.cam.power(power.id);
+      const L = { cryo: [FXC.ice, 22, 0.7, 20], teleport: [FXC.tele, 16, 0.45, 14], speed: [FXC.speed, 10, 0.35, 12],
+        flight: [FXC.sky, 10, 0.4, 12], invisibility: [FXC.invis, 8, 0.4, 10], xray: [0xd0ff5c, 10, 0.5, 14],
+        shapeshift: [FXC.pink, 10, 0.4, 10], duplication: [FXC.dupe, 12, 0.5, 12] }[power.id];
+      if (L) this.atmos.flash(ch.pos.x, ch.altitude + 1.6, ch.pos.z, L[0], L[1], L[2], L[3]);
+      if (power.id === 'teleport' || power.id === 'speed') this.atmos.kickFringe(0.03);
+    }
   }
 
   // ---------------- telekinesis (hold to channel) ----------------
@@ -956,6 +1001,7 @@ export class Game {
     if (bot) { bot.held = true; bot.ch.vel.set(0, 0, 0); bot.ch.setHeld(true); }
     if (prop) { prop.busy = true; prop.baseRot = prop.mesh.rotation.y; }
     SFX.tk();
+    this.cam.telekinesis(() => (P.tk ? this.tkTargetPos(P.tk) : null), () => !!P.tk && P.tk.phase !== 'thrown');
     const pos = kind === 'bot' ? bot.ch.pos : prop.mesh.position;
     this.fx.ring(pos.x, pos.z, { color: TK_COLOR, maxR: 3.5, dur: 0.5 });
   }
@@ -1027,6 +1073,7 @@ export class Game {
         ch.stopCast();
         ch.startAttack();   // hurl with a throw motion
         SFX.whoosh();
+        this.cam.fling();
         this.fx.addShake(0.35);
         this.fx.emit(pos.x, bobY + 1, pos.z, { count: 12, shape: 'spark', color: FXC.tk, color2: FXC.tkDeep, speed: 6, life: 0.5, size: 1.4, spin: 6 });
         this.fx.burst(pos.x, bobY + 1, pos.z, { color: FXC.tk, size: 1.8 });
@@ -1044,6 +1091,7 @@ export class Game {
     P.tk = null;
     P.ch.stopCast();
     SFX.invis();
+    this.cam.release('tk');
   }
 
   cancelTelekinesis(silent = false) {
@@ -1149,6 +1197,10 @@ export class Game {
     ch.landing();
     SFX.landing();
     this.fx.addShake(1.1);
+    this.cam.landing();
+    this.hitstop(0.3, 0.28);
+    this.atmos.flash(ch.pos.x, 1.5, ch.pos.z, FXC.gold, 34, 0.8, 24);
+    this.atmos.kickFringe(0.045);
     this.ui.flash();
     this.fx.ring(ch.pos.x, ch.pos.z, { color: FXC.gold, maxR: 9, dur: 0.7, burst: true });
     this.fx.ring(ch.pos.x, ch.pos.z, { color: FXC.white, maxR: 5, dur: 0.5 });
@@ -1211,6 +1263,7 @@ export class Game {
     P.ch.hp -= amount;
     P.ch.hitReaction();
     SFX.hurt();
+    this.cam.hurt(byBot ? byBot.ch.pos.x : P.ch.pos.x + rand(-1, 1), byBot ? byBot.ch.pos.z : P.ch.pos.z + rand(-1, 1));
     this.fx.addShake(0.3);
     this.fx.emit(P.ch.pos.x, 1.4 + P.ch.altitude, P.ch.pos.z, { count: 6, shape: 'spark', color: FXC.hurt, color2: FXC.hurtDeep, speed: 4, life: 0.4, size: 1.2 });
     this.fx.burst(P.ch.pos.x, 1.4 + P.ch.altitude, P.ch.pos.z, { color: FXC.hurt, size: 1.4 });
@@ -1232,6 +1285,7 @@ export class Game {
         this.slowmoUntil = performance.now() / 1000 + 0.7;
         this.timescale = 0.35;
         this.ui.announce('ADRENALINE RUSH', { dur: 1400 });
+        this.cam.adrenaline();
         this.ui.flash();
         SFX.whoosh();
         if (byBot) { byBot.target = null; byBot.repath = 4; }
@@ -1251,7 +1305,8 @@ export class Game {
   // A spot near the player but out of the camera's view.
   hiddenSpotNear(p, minR, maxR) {
     for (let i = 0; i < 8; i++) {
-      const ang = this.camYaw + Math.PI + rand(-1.3, 1.3);   // behind the camera
+      // behind the camera: the lens looks along +viewYaw, so step back along it
+      const ang = (this.state === 'playing' ? this.cam.viewYaw : this.camYaw) + rand(-1.3, 1.3);
       const r = rand(minR, maxR);
       const x = p.x - Math.sin(ang) * r, z = p.z - Math.cos(ang) * r;
       if (!this.world.isBlocked(x, z, 0.9)) return { x, z };
@@ -1715,57 +1770,7 @@ export class Game {
   // ================= CAMERA =================
 
   updateCameraPlay(dt, input) {
-    const P = this.player, ch = P.ch;
-    this.camYaw -= input.look + input.turn * 2.6 * dt;
-    this.camPitch = clamp(this.camPitch + input.pitch, 0.12, 1.1);
-    if (input.recenter) {
-      // controller L2 / R3: swing the camera round behind the hero
-      let d = ch.yaw - this.camYaw;
-      while (d > Math.PI) d -= Math.PI * 2;
-      while (d < -Math.PI) d += Math.PI * 2;
-      this.camYaw += d * Math.min(1, dt * 9);
-    }
-    if (!Number.isFinite(this.camYaw)) this.camYaw = ch.yaw + Math.PI;
-    if (!Number.isFinite(this.camPitch)) this.camPitch = 0.42;
-    const scale = ch.curScale;
-    // airborne: pull in tighter and lower behind the hero, with a slow drift and
-    // a lean into turns so the view feels like it's floating along too
-    const air = clamp((ch.altitude - 0.6) / 2.5, 0, 1);
-    const flySpeed = Math.hypot(ch.vel.x, ch.vel.z);
-    const dist = (8.5 - 2.9 * air + Math.min(1.2, flySpeed * 0.06) * air) * (0.75 + scale * 0.35);
-    const h = (3.2 + Math.sin(this.camPitch) * 6) * (0.7 + scale * 0.3) * (1 - 0.45 * air);
-    const swayX = Math.sin(this.time * 0.8) * 0.45 * air, swayY = Math.sin(this.time * 1.25 + 1.3) * 0.3 * air;
-
-    const tx = ch.pos.x - Math.sin(this.camYaw) * dist + Math.cos(this.camYaw) * swayX;
-    const tz = ch.pos.z - Math.cos(this.camYaw) * dist - Math.sin(this.camYaw) * swayX;
-    const ty = ch.altitude + h + swayY;
-
-    // occlusion: march from the player's head toward the desired position and
-    // stop short of the first building that would block the view
-    const hx = ch.pos.x, hy = ch.altitude + 1.8 * scale, hz = ch.pos.z;
-    let k = 1;
-    const steps = 10;
-    for (let s = 1; s <= steps; s++) {
-      const f = s / steps;
-      const sx = hx + (tx - hx) * f;
-      const sy = hy + (ty - hy) * f;
-      const sz = hz + (tz - hz) * f;
-      if (this.world.buildingHeightAt(sx, sz) > sy) { k = Math.max(0.18, (s - 1) / steps); break; }
-    }
-    this._v2.set(hx + (tx - hx) * k, hy + (ty - hy) * k, hz + (tz - hz) * k);
-    safeLerp(this.camPos, this._v2, Math.min(1, dt * 7));
-
-    this.camera.position.copy(this.camPos).add(this.fx.shakeOffset);
-    safeLerp(this.camTarget, this._v2.set(ch.pos.x, ch.altitude + (1.6 - 0.5 * air) * scale, ch.pos.z), Math.min(1, dt * 10));
-    this.camera.lookAt(this.camTarget);
-    // bank the camera with the hero when flying into a turn
-    this.camRoll = (this.camRoll || 0) + ((-ch.bank * 0.16 * air) - (this.camRoll || 0)) * Math.min(1, dt * 5);
-    if (Number.isFinite(this.camRoll)) this.camera.rotateZ(this.camRoll);
-
-    const t = now();
-    const targetFov = this.baseFov + (P.speedUntil > t ? 14 : 0) + (air > 0 ? 4 + Math.min(6, flySpeed * 0.5) * air : 0);
-    this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 5);
-    this.camera.updateProjectionMatrix();
+    this.cam.update(dt, input);
   }
 
   updateCameraMenu(dt) {
@@ -1777,12 +1782,13 @@ export class Game {
       this.attractAngle = rand(0, Math.PI * 2);
     }
     if (!this.attractBot) return;
-    this.attractAngle += dt * 0.12;
+    this.attractAngle += dt * 0.1;
     const p = this.attractBot.ch.pos;
-    const r = 13;
+    // a slow, low documentary orbit round whoever is out on the streets
+    const r = 10.5;
     this._v2.set(
       p.x + Math.cos(this.attractAngle) * r,
-      5.5 + Math.sin(this.time * 0.3) * 2 + this.attractBot.ch.altitude,
+      2.6 + Math.sin(this.time * 0.23) * 1.6 + this.attractBot.ch.altitude,
       p.z + Math.sin(this.attractAngle) * r
     );
     safeLerp(this.camPos, this._v2, Math.min(1, dt * 1.2));
@@ -1795,13 +1801,25 @@ export class Game {
 
   updateCameraDeath(dt) {
     this.deathT += dt;
-    const P = this.player;
-    const p = P.ch.pos;
-    const ang = this.camYaw + this.deathT * 0.7;
-    const r = 7 + this.deathT * 2;
-    this.camPos.lerp(this._v2.set(p.x - Math.sin(ang) * r, 3.5 + this.deathT * 1.5, p.z - Math.cos(ang) * r), Math.min(1, dt * 4));
-    this.camera.position.copy(this.camPos).add(this.fx.shakeOffset);
-    this.camera.lookAt(p.x, 1, p.z);
+    this.cam.updateDeath(Math.min(dt, 0.05), this.deathT);
+  }
+
+  // Name tags are world-sized sprites. With the lens this close they'd fill the
+  // frame, so under ~12 m they hold a fixed on-screen size, and your own tag
+  // only shows once the camera pulls well back (the ring marks you up close).
+  updateLabels() {
+    const cp = this.camera.position;
+    const one = (ch, mine) => {
+      const l = ch?.label;
+      if (!l) return;
+      const d = Math.hypot(ch.pos.x - cp.x, ch.altitude + ch.heightM - cp.y, ch.pos.z - cp.z);
+      let k = Math.min(1, d / 12);
+      if (mine) k *= clamp((d - 8) / 5, 0, 1);
+      l.scale.set(3.4 * k + 1e-4, 0.85 * k + 1e-4, 1);
+    };
+    for (const b of this.bots) one(b.ch, false);
+    for (const c of this.clones) one(c.ch, true);
+    if (this.player) one(this.player.ch, true);
   }
 
   // ================= LEADERBOARD =================
@@ -1901,8 +1919,21 @@ export class Game {
       }
     }
 
+    // letterbox in for the big moments
+    const cine = this.state === 'dying' ? 1 : this.state === 'playing' ? this.cam.cinematic : 0;
+    this.ui.setCinematic(cine > 0.35);
+    const P = this.player;
+    this.atmos.update(dt, { sprint: this.state === 'playing' && P ? this.cam.sprintK : 0 });
+    this.atmos.measure(rawDt, this.state === 'playing');
+    if (this.state === 'playing' && P && P.flameUntil > now()) {
+      // the flame lights up the street around it
+      const f = 0.75 + Math.random() * 0.25;
+      this.atmos.flash(P.ch.pos.x + Math.sin(P.ch.yaw) * 3, P.ch.altitude + 1.6, P.ch.pos.z + Math.cos(P.ch.yaw) * 3, FXC.fireHot, 16 * f, 0.12, 14);
+    }
+
+    this.updateLabels();
     toonify(this.scene, this.camera, this.renderer);
-    this.renderer.render(this.scene, this.camera);
+    this.atmos.render();
   }
 
   project(v) {

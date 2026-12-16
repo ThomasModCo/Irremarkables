@@ -95,6 +95,37 @@ game's own Mixamo skeleton, so every animation clip still works.
   the models are in `tools/reskin-pipeline/`. They are authoring tools, not
   part of the build, and still contain the original author's machine paths.
 
+## Cinematic camera and light
+
+The camera (`src/camera.js`) is one unbroken take. It never cuts: each frame
+it is placed from a few shot parameters (distance, height angle, orbit,
+shoulder offset, lens, roll, framing), each on a critically damped spring.
+
+- **Base shots** follow what you're doing: a tight over-the-shoulder view while
+  exploring, a longer, lower lens while running, a wide low tracking shot at
+  super speed, a floating chase while flying, a two-shot of you and whoever is
+  fighting you, and a slow low-angle hero portrait if you stand still for a few
+  seconds.
+- **Event shots** blend in on top: a fight framing on each exchange (profile,
+  low over-the-shoulder, or a front hero shot), a push-in with a beat of
+  hit-stop on a kill, a shot for each power (side-on to the flame, a crane up
+  over the frost wave, a worm's-eye take-off, and so on), and a low front shot
+  with letterbox bars on the superhero landing.
+- Steering always stays relative to the view you chose. Event shots swing the
+  lens temporarily and hand it back; moving or looking hands it back sooner.
+- The camera keeps clear of walls, and of tree canopies, bushes and hedges
+  (cheap cylinder blockers recorded per chunk in `src/world.js`), and picks
+  the open side of the hero before it swings round.
+
+The light and lens (`src/atmos.js`) is golden hour: a low warm sun with long
+shadows, cool violet fill in the shade, a sky with a real sun and halo, warm
+haze the skyline fades into, drifting motes of light, and coloured flashes
+from powers and explosions. Heroes get a warm kicker on the edges facing the
+sun. A post chain adds soft bloom, a highlight roll-off, a split-tone grade,
+and a chromatic fringe on big hits and at super speed. It turns itself off on
+devices that can't hold about 38 fps. Add `#nopost` to the URL to force it off,
+or `#post` to force it on.
+
 ## Asset catalog
 
 A browsable reference of every hero, building, prop, collectible, effect, icon

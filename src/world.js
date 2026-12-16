@@ -456,6 +456,7 @@ export class World {
       if (Math.abs(chunk.cx - fcx) > RADIUS + 1 || Math.abs(chunk.cz - fcz) > RADIUS + 1) {
         this.disposeChunk(chunk);
         this.chunks.delete(key);
+        this._near?.clear();
       }
     }
 
@@ -480,6 +481,7 @@ export class World {
           const key = cx + ':' + cz;
           if (!this.chunks.has(key)) {
             this.chunks.set(key, this.buildChunk(cx, cz));
+            this._near?.clear();
             budget--;
           }
         }
@@ -1186,9 +1188,16 @@ export class World {
 
   // ---------------- queries ----------------
 
+  // Called many times a frame (every bot, the camera): the 3x3 list per cell
+  // is cached until a chunk streams in or out. Callers only read it.
   collidersNear(x, z) {
-    const out = [];
     const cx = Math.round(x / PITCH), cz = Math.round(z / PITCH);
+    const key = cx * 1e6 + cz;
+    this._near = this._near || new Map();
+    let out = this._near.get(key);
+    if (out) return out;
+    out = [];
+    this._near.set(key, out);
     for (let ix = cx - 1; ix <= cx + 1; ix++) {
       for (let iz = cz - 1; iz <= cz + 1; iz++) {
         const chunk = this.chunks.get(ix + ':' + iz);

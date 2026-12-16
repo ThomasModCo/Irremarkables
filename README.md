@@ -122,9 +122,16 @@ shadows, cool violet fill in the shade, a sky with a real sun and halo, warm
 haze the skyline fades into, drifting motes of light, and coloured flashes
 from powers and explosions. Heroes get a warm kicker on the edges facing the
 sun. A post chain adds soft bloom, a highlight roll-off, a split-tone grade,
-and a chromatic fringe on big hits and at super speed. It turns itself off on
-devices that can't hold about 38 fps. Add `#nopost` to the URL to force it off,
-or `#post` to force it on.
+and a chromatic fringe on big hits and at super speed. On devices that can't
+hold about 38 fps it drops only the bloom, keeping the grade and anti-aliasing.
+Add `#nopost` to the URL to turn the chain off, or `#post` to keep everything
+on. Add `#stats` to see the frame rate.
+
+The chain is kept lean: the scene is drawn once into a multisampled HDR target
+(the canvas itself has no anti-aliasing buffer when the chain runs), the bloom
+runs at half resolution and is added inside the grade pass, the composer keeps
+no second full-size buffer, the sky is drawn after the scene so its shader only
+runs where sky shows, and there is a single flash light.
 
 ## Asset catalog
 

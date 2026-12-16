@@ -15,7 +15,7 @@ import { SFX } from './audio.js';
 import { rand, randInt, pick, clamp, botName, weightedPick, RUNTIME } from './utils.js';
 import { Platform } from './rollerz.js';
 import { CameraRig } from './camera.js';
-import { Atmosphere } from './atmos.js';
+import { Atmosphere, POST_WANTED } from './atmos.js';
 
 const now = () => performance.now() / 1000;
 const TK_COLOR = 0xc07bff;
@@ -66,7 +66,9 @@ const QUICK_CASTS = new Set(['flight', 'speed', 'invisibility', 'teleport', 'xra
 export class Game {
   constructor(canvas) {
     this.canvas = canvas;
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    // when the cinematic post chain draws the frame it anti-aliases in its own
+    // render target, so the canvas doesn't pay for a second multisampled buffer
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: !POST_WANTED, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;

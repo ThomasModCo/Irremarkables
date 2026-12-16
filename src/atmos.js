@@ -19,6 +19,11 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { TOON_ON } from './toon.js';
 
+const HASH = typeof location !== 'undefined' ? location.hash + location.search : '';
+// Whether the post chain will draw the frame. The canvas then doesn't need
+// its own multisampled framebuffer (the chain's render target anti-aliases).
+export const POST_WANTED = TOON_ON && !/nopost/.test(HASH);
+
 export const LOOK = {
   sunDir: new THREE.Vector3(70, 52, 52).normalize(),   // ~31 degrees up: long, raking shadows
   sun: 0xffcc96, sunI: 2.3,
@@ -28,6 +33,8 @@ export const LOOK = {
   cloud: 0xffe7d8,
   bloom: { strength: 0.42, radius: 0.62, threshold: 0.92 },
 };
+
+const SKY_R = 195;   // camera far plane is 200
 
 const SKY_VERT = /* glsl */`
 varying vec3 vDir;
@@ -86,6 +93,8 @@ void main() {
 const GradeShader = {
   uniforms: {
     tDiffuse: { value: null },
+    tBloom: { value: null },
+    uBloom: { value: 1 },
     uExposure: { value: 1.0 },
     uSat: { value: 1.08 },
     uContrast: { value: 1.06 },
@@ -98,19 +107,22 @@ const GradeShader = {
     varying vec2 vUv;
     void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
   fragmentShader: /* glsl */`
-    uniform sampler2D tDiffuse;
+    uniform sampler2D tDiffuse, tBloom;
+    uniform float uBloom;
     uniform float uExposure, uSat, uContrast, uFringe, uAspect;
     uniform vec3 uShadow, uHigh;
     varying vec2 vUv;
     vec3 enc(vec3 c) { return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
+    // scene + bloom (the bloom pass used to add this in its own full-screen pass)
+    vec3 src(vec2 uv) { return texture2D(tDiffuse, uv).rgb + uBloom * texture2D(tBloom, uv).rgb; }
     void main() {
       vec2 cc = vUv - 0.5;
       vec3 col;
       if (uFringe > 0.0005) {
         vec2 off = cc * dot(cc * vec2(uAspect, 1.0), cc * vec2(uAspect, 1.0)) * uFringe;
-        col = vec3(texture2D(tDiffuse, vUv - off).r, texture2D(tDiffuse, vUv).g, texture2D(tDiffuse, vUv + off).b);
+        col = vec3(src(vUv - off).r, src(vUv).g, src(vUv + off).b);
       } else {
-        col = texture2D(tDiffuse, vUv).rgb;
+        col = src(vUv);
       }
       col *= uExposure;
       // keep the cel palette as drawn below 0.8, roll the highlights off softly
@@ -136,24 +148,23 @@ export class Atmosphere {
     this.sky(world);
     this.motes();
 
-    // a small pool of coloured flash lights (fixed count: no shader recompiles)
+    // one coloured flash light, always on (a fixed light count means no shader
+    // recompiles; every lit pixel pays for it, so there's only the one)
     this.flashes = [];
-    for (let i = 0; i < 2; i++) {
-      const l = new THREE.PointLight(0xffffff, 0, 18, 1.6);
-      l.visible = true;
-      scene.add(l);
-      this.flashes.push({ l, t: 0, dur: 1, i: 0, hold: 0 });
-    }
+    const l = new THREE.PointLight(0xffffff, 0, 18, 1.6);
+    scene.add(l);
+    this.flashes.push({ l, t: 0, dur: 1, i: 0 });
 
     // post chain
-    const hash = typeof location !== 'undefined' ? location.hash + location.search : '';
+    const hash = HASH;
     this.forced = /[#?&]post\b/.test(hash);
-    this.post = TOON_ON && !/nopost/.test(hash);
+    this.post = POST_WANTED;
+    this.lite = false;
     this.fringe = 0;
     this.ema = 1 / 60;
     this.warm = 0;
     if (this.post) {
-      try { this.buildPost(); } catch (e) { console.warn('post off', e); this.post = false; }
+      try { this.buildPost(); } catch (e) { console.warn('post off', e); this.post = false; this.composer = null; }
     }
     this.fx.setLinearOutput?.(this.post);
   }
@@ -175,10 +186,15 @@ export class Atmosphere {
     if (!TOON_ON || !world.skyDome) return;
     const dome = world.skyDome;
     dome.geometry.dispose();
-    dome.geometry = new THREE.SphereGeometry(185, 48, 24);
+    // centred on the lens (see update) with a radius just inside the far
+    // plane, and drawn after the opaque scene with a depth test: the sky shader
+    // then only runs on pixels where sky actually shows
+    dome.geometry = new THREE.SphereGeometry(SKY_R, 48, 24);
+    dome.renderOrder = 1;
+    this.skyDome = dome;
     dome.material.dispose();
     dome.material = new THREE.ShaderMaterial({
-      vertexShader: SKY_VERT, fragmentShader: SKY_FRAG, side: THREE.BackSide, depthWrite: false, fog: false,
+      vertexShader: SKY_VERT, fragmentShader: SKY_FRAG, side: THREE.BackSide, depthWrite: false, depthTest: true, fog: false,
       uniforms: {
         uZenith: { value: new THREE.Color(LOOK.zenith) },
         uMid: { value: new THREE.Color(LOOK.mid) },
@@ -219,6 +235,10 @@ export class Atmosphere {
   buildPost() {
     const r = this.renderer;
     const size = r.getSize(new THREE.Vector2());
+    // the HDR target the scene is drawn into. On desktop it's multisampled and
+    // replaces the canvas's own anti-aliasing (see POST_WANTED); phones skip
+    // MSAA here (their pixel density hides the edges, and not every mobile GPU
+    // can multisample a half-float buffer)
     const rt = new THREE.WebGLRenderTarget(Math.max(1, size.x), Math.max(1, size.y), {
       type: THREE.HalfFloatType, samples: this.touch ? 0 : 4,
     });
@@ -226,34 +246,51 @@ export class Atmosphere {
     this.composer.addPass(new RenderPass(this.scene, this.camera));
     const B = LOOK.bloom;
     this.bloom = new UnrealBloomPass(new THREE.Vector2(size.x, size.y), B.strength, B.radius, B.threshold);
-    // the glow is soft anyway: run it at reduced resolution
-    const bs = this.bloom.setSize.bind(this.bloom), k = this.touch ? 0.5 : 0.75;
-    this.bloom.setSize = (w, h) => bs(Math.max(2, Math.round(w * k)), Math.max(2, Math.round(h * k)));
+    // the glow is a wide blur: half resolution looks the same and costs a quarter
+    const bs = this.bloom.setSize.bind(this.bloom);
+    this.bloom.setSize = (w, h) => bs(Math.max(2, Math.round(w * 0.5)), Math.max(2, Math.round(h * 0.5)));
+    // skip the bloom's own full-screen additive blend: the grade adds it in
+    // the same pass it already makes (identical result, one pass fewer)
+    const q = this.bloom.fsQuad, qr = q.render.bind(q), blend = this.bloom.blendMaterial;
+    this.bloomInGrade = true;
+    q.render = (rr) => { if (q.material !== blend || !this.bloomInGrade) qr(rr); };
     this.composer.addPass(this.bloom);
     this.grade = new ShaderPass(GradeShader);
+    this.grade.uniforms.tBloom.value = this.bloom.renderTargetsHorizontal[0].texture;
+    // it draws straight to the screen: no ping-pong, so the second full-size
+    // buffer the composer keeps is never used (resize() shrinks it away)
+    this.grade.needsSwap = false;
     this.composer.addPass(this.grade);
   }
 
-  disablePost(why) {
-    if (!this.post) return;
-    this.post = false;
-    this.fx.setLinearOutput?.(false);
-    console.info('cinematic post-processing off:', why);
-    try { this.composer?.dispose?.(); } catch { /* ignore */ }
+  // A device that can't keep up loses the bloom first; the anti-aliasing and
+  // the colour grade stay, so the look holds together.
+  liteMode(why) {
+    if (!this.post || this.lite) return;
+    this.lite = true;
+    this.bloom.enabled = false;
+    this.grade.uniforms.uBloom.value = 0;
+    console.info('cinematic bloom off:', why);
   }
 
   resize(w, h) {
     if (this.composer) {
       this.composer.setPixelRatio(this.renderer.getPixelRatio());
       this.composer.setSize(w, h);
+      // nothing swaps (see buildPost), so the composer's write buffer is never
+      // drawn into: keep it tiny instead of a second full-size MSAA HDR buffer
+      this.composer.writeBuffer.setSize(1, 1);
       this.grade.uniforms.uAspect.value = w / Math.max(1, h);
     }
   }
 
   // a burst of coloured light at a point (a power going off, an explosion)
+  // The brightest thing going keeps the light: a weaker flash (a punch, the
+  // flame's flicker) doesn't stomp on an explosion that is still blazing.
   flash(x, y, z, color, intensity = 14, dur = 0.4, range = 16) {
-    let f = this.flashes[0];
-    for (const c of this.flashes) if (c.t / c.dur > f.t / f.dur) f = c;
+    const f = this.flashes[0];
+    const k = Math.max(0, 1 - f.t / f.dur);
+    if (f.i * k * k > intensity * 1.1) return;
     f.l.position.set(x, y, z);
     f.l.color.set(color);
     f.l.distance = range;
@@ -266,6 +303,7 @@ export class Atmosphere {
     this.time += dt;
     this.moteU.uTime.value = this.time;
     this.moteU.uCam.value.copy(this.camera.position);
+    this.skyDome?.position.set(this.camera.position.x, 0, this.camera.position.z);
     for (const f of this.flashes) {
       f.t += dt;
       const k = Math.max(0, 1 - f.t / f.dur);
@@ -277,11 +315,11 @@ export class Atmosphere {
 
   // frame timing decides whether this device keeps the post chain
   measure(rawDt, playing) {
-    if (!this.post || this.forced || !playing) return;
+    if (!this.post || this.lite || this.forced || !playing) return;
     this.warm += rawDt;
     if (this.warm < 4) return;
     this.ema += (Math.min(rawDt, 0.2) - this.ema) * 0.04;
-    if (this.warm > 7 && this.ema > 1 / 38) this.disablePost(`~${Math.round(1 / this.ema)} fps`);
+    if (this.warm > 7 && this.ema > 1 / 38) this.liteMode(`~${Math.round(1 / this.ema)} fps`);
   }
 
   render() {

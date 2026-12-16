@@ -79,6 +79,10 @@ export class Character {
     this.propMesh = null;
     this.opacity = 1;
     this.rootMoved = false;
+    this.rootScale = 1;    // 0 while an assisted strike places the body itself
+    this.animSpeed = 0;    // smoothed speed fed to the animator
+    this.tumble = 0;       // a falling body's spin (radians) ...
+    this.tumbleRate = 0;   // ... and how fast it's turning
 
     this.group = new THREE.Group();
     scene.add(this.group);
@@ -270,10 +274,11 @@ export class Character {
   get attacking() { return this.anim.attacking; }
 
   // Play the archetype's next attack clip; returns timing + damage for the game.
-  startAttack() {
+  // opts: { chain, speed } (see Animator.startAttack; speed scales the tempo)
+  startAttack(opts = {}) {
     const c = this.arch.combat;
     const name = this.anim.nextMove();
-    const info = this.anim.startAttack(name, c.speed);
+    const info = this.anim.startAttack(name, c.speed * (opts.speed || 1), opts);
     if (!info) return { move: name, duration: 0.5, hits: [0.25], damage: c.damage, range: c.range, arc: c.arc };
     return { move: name, duration: info.duration, hits: info.hits, damage: c.damage * info.hitScale, range: c.range, arc: c.arc };
   }
@@ -293,7 +298,8 @@ export class Character {
     return { scale: air ? Math.max(0.5, g.scale) : g.scale, turn: false, aim: g.aim };
   }
   stopCast() { this.anim.stopCast(); }
-  hitReaction() { this.anim.hitReaction(); }
+  hitReaction(force) { this.anim.hitReaction(force); }
+  get canChain() { return this.anim.canChain; }
   setHeld(on) { if (on) this.anim.startHeld(); else this.anim.endHeld(); }
   landing() { this.anim.landing(); }
   emote() { this.anim.emote(); }
@@ -324,10 +330,13 @@ export class Character {
     const float = flying && this.altitude < 2.6;
     this.rootMoved = false;
     if (!this.frozen) {
-      const { root } = this.anim.update(dt, { speed, backward: this.backward, flying, float, time });
-      if (root.x || root.z) {
+      // ease the speed the animator sees, so starts and stops blend through a
+      // walk instead of snapping between idle and a full run
+      this.animSpeed += (speed - this.animSpeed) * Math.min(1, dt * (speed > this.animSpeed ? 14 : 9));
+      const { root } = this.anim.update(dt, { speed: this.animSpeed, backward: this.backward, flying, float, time });
+      if ((root.x || root.z) && this.rootScale > 0) {
         // root motion: rig units -> metres, character-local -> world
-        const s = this.unitScale * this.curScale;
+        const s = this.unitScale * this.curScale * this.rootScale;
         const sy = Math.sin(this.yaw), cy = Math.cos(this.yaw);
         this.pos.x += (root.x * cy + root.z * sy) * s;
         this.pos.z += (-root.x * sy + root.z * cy) * s;
@@ -349,11 +358,15 @@ export class Character {
     const yawRate = dt > 0 ? dYaw / dt : 0;
     this.turnRate += (Math.max(-6, Math.min(6, yawRate)) - this.turnRate) * Math.min(1, dt * 6);
     const airborne = flying && this.altitude > 0.8;
-    const wantRoll = airborne ? -Math.max(-0.6, Math.min(0.6, this.turnRate * 0.16)) : 0;
-    const wantPitch = this.dive ? -1.15 : airborne && !this.backward && speed > 1.6 ? -0.10 * Math.min(1, speed / 12) : 0;
+    // on the ground a runner leans a little into the sprint and into turns
+    const running = !airborne && this.alive && speed > 3 && !this.backward && !this.anim.over;
+    const wantRoll = airborne ? -Math.max(-0.6, Math.min(0.6, this.turnRate * 0.16)) : running ? -Math.max(-0.16, Math.min(0.16, this.turnRate * 0.04)) : 0;
+    const wantPitch = this.dive ? -1.15 : airborne && !this.backward && speed > 1.6 ? -0.10 * Math.min(1, speed / 12) : running ? -0.05 * Math.min(1, speed / 10) : 0;
     this.roll += (wantRoll - this.roll) * Math.min(1, dt * 5);
     this.pitch += (wantPitch - this.pitch) * Math.min(1, dt * (this.dive ? 9 : 4));
-    if (this.body) this.body.rotation.set(this.pitch, 0, this.roll);
+    // a body knocked out of the air tumbles as it falls (the game drives it)
+    this.tumble += this.tumbleRate * dt;
+    if (this.body) this.body.rotation.set(this.pitch + this.tumble, 0, this.roll);
 
     const lift = this.altitude;
     this.blobShadow.position.y = -lift / Math.max(0.001, this.curScale) + 0.04;

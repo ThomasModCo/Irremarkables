@@ -119,6 +119,9 @@ export class Animator {
   endHeld() { if (this.over && this.over.mode === 'held') this.endOverride(); }
 
   get attacking() { return !!this.over && this.over.mode === 'attack'; }
+  // the blow has landed: the next attack may start now instead of waiting out
+  // the follow-through (this is what makes a combo flow)
+  get canChain() { const o = this.over; return !!o && o.mode === 'attack' && o.action.time >= o.cancelAt; }
   get busy() { return !!this.over && (this.over.mode === 'attack' || this.over.mode === 'death' || this.over.mode === 'landing'); }
 
   nextMove() {
@@ -128,21 +131,28 @@ export class Animator {
     return name;
   }
 
-  startAttack(name, speedMul = 1) {
+  // chain: this attack follows straight on from another. It blends in a touch
+  // longer (two full-body poses) and skips the first beat of its wind-up, so a
+  // combo reads as one flowing sequence rather than separate moves.
+  startAttack(name, speedMul = 1, { chain = false } = {}) {
     const ts = 1.25 * speedMul;
     const impacts = ANIM.impacts[name] || [];
     const raw = ANIM.duration[name];
+    const first = impacts.length ? impacts[0] : raw * 0.5;
     const last = impacts.length ? impacts[impacts.length - 1] : raw * 0.5;
     const end = clamp((last + 0.38) / raw, 0.55, 0.95);
     // planted until the last blow lands, then moving can cut the follow-through
-    const info = this.startOverride(name, { mode: 'attack', timeScale: ts, end, cancelAt: Math.min(last + 0.12, end * raw) });
+    const info = this.startOverride(name, { mode: 'attack', timeScale: ts, end, fade: chain ? 0.13 : 0.09, cancelAt: Math.min(last + 0.1, end * raw) });
     if (!info) return null;
-    const hits = (impacts.length ? impacts : [raw * 0.5]).map((t) => t / ts);
-    return { duration: info.duration, hits, hitScale: hits.length > 1 ? 0.6 : 1 };
+    const skip = chain ? Math.min(first * 0.3, 0.14) : 0;
+    if (skip) this.over.action.time = skip;
+    const hits = (impacts.length ? impacts : [raw * 0.5]).map((t) => Math.max(0.03, (t - skip) / ts));
+    return { duration: info.duration - skip / ts, hits, hitScale: hits.length > 1 ? 0.6 : 1 };
   }
 
-  hitReaction() {
-    if (this.dead || (this.over && (this.over.mode === 'attack' || this.over.mode === 'death'))) return;
+  // force: the blow staggers them out of their own attack
+  hitReaction(force = false) {
+    if (this.dead || (this.over && (this.over.mode === 'death' || (this.over.mode === 'attack' && !force)))) return;
     const names = ['reaction', 'reaction_2', 'reaction_3'].filter((n) => ANIM.clips[n]);
     if (!names.length) return;
     const name = names[Math.floor(Math.random() * names.length)];
@@ -194,9 +204,15 @@ export class Animator {
         name = (ctx.speed < 1.6 || ctx.backward) && ANIM.clips.flying_idle ? 'flying_idle' : 'flying';
         ts = 1;
       }
-      else if (ctx.speed > 3.2) { name = ctx.backward ? 'running_backward_2' : 'fast_run_4'; ts = clamp(0.6 + ctx.speed / 11, 0.7, 2.4); }
-      else if (ctx.speed > 0.5) { name = ctx.backward ? 'walking_backwards' : 'walking_2'; ts = clamp(0.5 + ctx.speed / 3.2, 0.6, 1.6); }
-      else { name = this.arch.idle || 'idle_4'; ts = 1; }
+      else {
+        // walk / run / idle with a little hysteresis, so a speed hovering at a
+        // threshold doesn't flip clips back and forth
+        const g = this.gait || 0;
+        this.gait = ctx.speed > (g === 2 ? 2.6 : 3.4) ? 2 : ctx.speed > (g >= 1 ? 0.3 : 0.6) ? 1 : 0;
+        if (this.gait === 2) { name = ctx.backward ? 'running_backward_2' : 'fast_run_4'; ts = clamp(0.6 + ctx.speed / 11, 0.7, 2.4); }
+        else if (this.gait === 1) { name = ctx.backward ? 'walking_backwards' : 'walking_2'; ts = clamp(0.5 + ctx.speed / 3.2, 0.6, 1.6); }
+        else { name = this.arch.idle || 'idle_4'; ts = 1; }
+      }
       if (!ANIM.clips[name]) name = 'idle_4';
       this.setBase(name, ts);
     }
@@ -220,7 +236,9 @@ export class Animator {
         }
         o.rootPrev[0] = x; o.rootPrev[1] = z;
       }
-      if (!o.loop && t >= o.end && o.mode !== 'death') this.endOverride();
+      // settle back out of a strike a little slower than everything else: the
+      // recovery is where a snap reads as robotic
+      if (!o.loop && t >= o.end && o.mode !== 'death') this.endOverride(o.mode === 'attack' ? 0.24 : FADE);
     }
 
     // the mixer skips writing a bone whose blended value did not change since the

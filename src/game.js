@@ -19,6 +19,7 @@ import { Atmosphere, POST_WANTED } from './atmos.js';
 import { Energy } from './energy.js';
 import { VFX } from './vfx.js';
 import { PILL_COLORS, POTION_COLORS } from './collectibles.js';
+import { combatMethods } from './combat.js';
 
 const now = () => performance.now() / 1000;
 const TK_COLOR = 0xc07bff;
@@ -116,6 +117,7 @@ export class Game {
     this.state = 'menu';
     this.timescale = 1;
     this.slowmoUntil = 0;
+    this.pauseUntil = 0;      // hit-pause (real seconds), see combat.js
     this.time = 0;
 
     this.shownTotal = 0;      // the total the HUD shows (whole minor units)
@@ -372,7 +374,7 @@ export class Game {
 
     const dx = dest.x - ch.pos.x, dz = dest.z - ch.pos.z;
     const dist = Math.hypot(dx, dz);
-    let speed = hunting ? CONFIG.HUNTER_SPEED : CONFIG.BOT_SPEED;
+    let speed = (hunting ? CONFIG.HUNTER_SPEED : CONFIG.BOT_SPEED) * this.botImpulse(b, dt);
 
     // power quirks — spectacle & motion variety
     if (b.quirkCd <= 0) {
@@ -471,10 +473,14 @@ export class Game {
 
   // Resolve scheduled melee impacts (player, bots, clones).
   processHits() {
+    // take the blows that are due first: resolving one can cancel others
+    // (a stagger removes the victim's own queued hits)
+    const due = [];
     for (let i = this.pendingHits.length - 1; i >= 0; i--) {
-      const h = this.pendingHits[i];
-      if (h.at > this.time) continue;
-      this.pendingHits.splice(i, 1);
+      if (this.pendingHits[i].at <= this.time) due.push(this.pendingHits.splice(i, 1)[0]);
+    }
+    for (const h of due) {
+      if (h.cancelled) continue;
       if (h.owner === 'player') { this.resolvePlayerHit(h); continue; }
       const att = h.owner === 'bot' ? h.bot : h.clone;
       if (!att || !att.ch.alive) continue;
@@ -578,9 +584,15 @@ export class Game {
     } else {
       // fall over and lie there a moment before vanishing
       const attacker = byPlayer ? this.player?.ch : byBot?.ch;
-      b.ch.die(this.deathKindFor(b.ch, attacker, cause));
+      const air = b.ch.altitude > 0.3;
+      b.ch.die(air ? 'fly' : this.deathKindFor(b.ch, attacker, cause));
       b.ch.vel.set(0, 0, 0);
-      this.corpses.push({ ch: b.ch, ttl: 2.8 });
+      // the body is thrown the way the blow went, and falls if it was in the air
+      let nx = 0, nz = 0;
+      if (attacker) { const dx = b.ch.pos.x - attacker.pos.x, dz = b.ch.pos.z - attacker.pos.z, d = Math.hypot(dx, dz) || 1; nx = dx / d; nz = dz / d; }
+      const body = this.makeCorpse(b.ch, nx, nz, cause === 'slam' || cause === 'fire' ? 6.5 : 3.5);
+      body.vx += b.kbx || 0; body.vz += b.kbz || 0;
+      this.corpses.push(body);
     }
     this.pendingRespawns.push(rand(1.5, 4));
   }
@@ -593,16 +605,6 @@ export class Game {
     const dx = attacker.pos.x - victim.pos.x, dz = attacker.pos.z - victim.pos.z;
     const facing = dx * Math.sin(victim.yaw) + dz * Math.cos(victim.yaw);
     return facing >= 0 ? 'back' : 'forward';
-  }
-
-  updateCorpses(dt) {
-    for (let i = this.corpses.length - 1; i >= 0; i--) {
-      const c = this.corpses[i];
-      c.ttl -= dt;
-      c.ch.update(dt, this.time);
-      if (c.ttl < 0.6) c.ch.setOpacity(Math.max(0, c.ttl / 0.6));
-      if (c.ttl <= 0) { c.ch.dispose(); this.corpses.splice(i, 1); }
-    }
   }
 
   // ================= ROUND FLOW =================
@@ -704,24 +706,6 @@ export class Game {
 
   // ================= PLAYER COMBAT =================
 
-  playerAttack() {
-    if (this.state !== 'playing' || !this.player?.ch.alive) return;
-    const P = this.player, ch = P.ch;
-
-    // strike the way the hero is heading: snap to the steering direction if
-    // you're moving, otherwise keep facing wherever the hero already faces
-    if (P.moveDir != null && !ch.attacking) ch.yaw = P.moveDir;
-    if (P.fireballArmed) { this.launchFireball(); return; }
-    if (ch.attacking) return;   // one swing at a time — archetype speed sets the cadence
-    if (ch.propMesh) this.revealDisguise(true);   // the "prop" springs to life
-    const mv = ch.startAttack();
-    SFX.whoosh();
-    for (const at of mv.hits) {
-      this.pendingHits.push({ at: this.time + at, owner: 'player', damage: mv.damage, range: mv.range * ch.curScale, arc: mv.arc });
-    }
-    this.cam.attack(ch.yaw, this.victimAhead(ch, mv.range * ch.curScale + 2.5), mv.duration);
-  }
-
   // who a swing is aimed at: the nearest hero roughly in front
   victimAhead(ch, reach) {
     let best = null, bd = reach;
@@ -739,52 +723,6 @@ export class Game {
   hitstop(scale, sec) {
     this.timescale = Math.min(this.timescale, scale);
     this.slowmoUntil = Math.max(this.slowmoUntil, performance.now() / 1000 + sec);
-  }
-
-  resolvePlayerHit(h) {
-    const P = this.player;
-    if (!P?.ch.alive) return;
-    const ch = P.ch;
-    const scale = ch.curScale;
-    const fx = Math.sin(ch.yaw), fz = Math.cos(ch.yaw);
-    let hitAny = false;
-
-    for (const b of [...this.bots]) {
-      if (!b.ch.alive || b.held) continue;
-      const dx = b.ch.pos.x - ch.pos.x, dz = b.ch.pos.z - ch.pos.z;
-      const d = Math.hypot(dx, dz);
-      if (d > h.range + 0.6) continue;
-      if (!samePlane(b.ch, ch)) continue;
-      const dot = (dx * fx + dz * fz) / (d || 1);
-      if (d > 1.2 && dot < h.arc) continue;
-      hitAny = true;
-
-      const ambush = P.ambushUntil > now();   // struck from a prop disguise: one-shot
-      const giant = scale > 1.5;
-      if (b.ch.frozen) { this.killBot(b, { byPlayer: true, cause: 'shatter' }); continue; }
-      if (ambush || giant) {
-        this.killBot(b, { byPlayer: true });
-        continue;
-      }
-      b.hp -= h.damage;
-      b.ch.hitReaction();
-      this.hitFx(b.ch.pos.x, 1.4 + b.ch.altitude, b.ch.pos.z, 1, true);
-      this.fx.addShake(0.1 + h.damage * 0.002);
-      SFX.punch();
-      if (b.hp <= 0) this.killBot(b, { byPlayer: true });
-      else {
-        this.bam(b.ch.pos.x, 1.5 + b.ch.altitude, b.ch.pos.z, 'hit');
-        const k = (0.6 + h.damage * 0.012) / (d || 1);
-        b.ch.pos.x += dx * k; b.ch.pos.z += dz * k;
-        if (Math.random() < 0.5) { b.target = 'player'; b.aggressive = true; }
-      }
-    }
-    if (hitAny) {
-      this.fx.addShake(0.12);
-      this.cam.impact();
-      this.atmos.flash(ch.pos.x + fx * 1.6, ch.altitude + 1.5, ch.pos.z + fz * 1.6, 0xfff1c8, 7, 0.18, 9);
-    }
-    if (P.ambushUntil) P.ambushUntil = 0;
   }
 
   launchFireball() {
@@ -1466,7 +1404,9 @@ export class Game {
     P.ch.vel.set(0, 0, 0);
     P.ch.flying = false;
     P.meteor = null; P.ch.dive = false;
-    P.ch.die(this.deathKindFor(P.ch, killer?.ch, 'attack'));
+    P.ch.die(P.ch.altitude > 0.3 ? 'fly' : this.deathKindFor(P.ch, killer?.ch, 'attack'));
+    P.body = this.makeCorpse(P.ch);
+    P.assist = null; P.hop = null; P.ch.rootScale = 1;
     this.state = 'dying';
     this.deathT = 0;
     this.deathKiller = killer;
@@ -1688,6 +1628,7 @@ export class Game {
         this.fx.ring(ch.pos.x, ch.pos.z, { color: FXC.white, maxR: 3, dur: 0.4 }); this.dustRing(ch.pos.x, ch.pos.z, FXC.dust, FXC.dustDeep, 8, 4); this.fx.addShake(0.3); SFX.punch();
       }
     }
+    this.updateMelee(dt);
     this.world.resolve(ch.pos, 0.6 * ch.curScale, ch.altitude);
 
     // speed streaks
@@ -1883,7 +1824,7 @@ export class Game {
 
   update(rawDt) {
     // (never negative: the first frame's timestamp can precede the loop's start)
-    const dt = Math.max(0, Math.min(rawDt, 0.05)) * this.timescale;
+    const dt = Math.max(0, Math.min(rawDt, 0.05)) * this.timescale * (performance.now() / 1000 < this.pauseUntil ? 0.05 : 1);
     this.time += dt;
 
     if (this.timescale < 1 && performance.now() / 1000 > this.slowmoUntil && this.state !== 'dying') {
@@ -1957,6 +1898,7 @@ export class Game {
       this.updateCameraMenu(dt);
     } else if (this.state === 'dying') {
       this.updateCameraDeath(rawDt);
+      if (this.player.body) this.stepBody(this.player.body, dt);
       this.player.ch.update(dt, this.time);
       if (this.deathT > 3.0) {
         this.timescale = 1;
@@ -1990,3 +1932,6 @@ export class Game {
     };
   }
 }
+
+// the larger systems live in their own files and are methods of Game
+Object.assign(Game.prototype, combatMethods);

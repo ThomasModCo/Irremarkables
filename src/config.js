@@ -28,6 +28,9 @@ export const CONFIG = {
 
   // ---- Player ----
   PLAYER_SPEED: 9.5,
+  // ---- Melee assist (combat.js) ----
+  ASSIST_RANGE: 5.2,       // metres an attack will reach out and lock onto someone
+  LUNGE_SPEED: 24,         // top speed of the slide into striking distance (m/s)
   // ---- Flight ----
   FLIGHT_DECK: 6.5,        // cruising height above the ground (metres)
   BOT_FLIGHT_DECK: 5,

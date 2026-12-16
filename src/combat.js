@@ -225,8 +225,9 @@ export const combatMethods = {
       P.lastTarget = b;
     }
 
-    // things on the street break too
-    const brokeProp = this.hitProps?.(ch.pos.x + fx * Math.min(1.6, reach * 0.6), ch.pos.z + fz * Math.min(1.6, reach * 0.6), Math.max(1.5, reach * 0.75), h.damage * (h.fin ? 1.55 : 1), 'melee');
+    // things on the street break too (a blow that found an enemy stays on the
+    // enemy, unless it's the big one, which goes through everything)
+    const brokeProp = (!struck.length || h.fin) && this.hitProps?.(ch.pos.x + fx * Math.min(1.6, reach * 0.6), ch.pos.z + fz * Math.min(1.6, reach * 0.6), Math.max(1.5, reach * 0.75), h.damage * (h.fin ? 1.55 : 1), 'melee');
 
     if (struck.length || brokeProp) {
       this.fx.addShake(h.fin ? 0.3 : 0.14 + h.damage * 0.002);

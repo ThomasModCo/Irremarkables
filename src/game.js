@@ -20,6 +20,8 @@ import { Energy } from './energy.js';
 import { VFX } from './vfx.js';
 import { PILL_COLORS, POTION_COLORS } from './collectibles.js';
 import { combatMethods } from './combat.js';
+import { superMethods, SUPERS } from './supers.js';
+import { propMethods } from './props.js';
 
 const now = () => performance.now() / 1000;
 const TK_COLOR = 0xc07bff;
@@ -128,6 +130,7 @@ export class Game {
     this.thrown = [];          // telekinetically flung bodies & props
     this.pendingHits = [];     // scheduled melee impacts (land on the animation's hit frame)
     this.corpses = [];         // fallen heroes playing out their death clip before vanishing
+    this.spires = [];          // standing ice from the Glacier finisher (supers.js)
     this.pendingRespawns = [];
     this.player = null;
     this.hunters = [];        // bots quietly assigned to end the round
@@ -149,6 +152,7 @@ export class Game {
     this._v1 = new THREE.Vector3();
     this._v2 = new THREE.Vector3();
 
+    this.initProps();
     this.collectibles.respawnAll();
     for (let i = 0; i < CONFIG.BOT_COUNT; i++) this.spawnBot({ initial: true });
 
@@ -159,6 +163,7 @@ export class Game {
     this.controls.onAttack = () => this.playerAttack();
     this.controls.onPowerDown = () => this.powerDown();
     this.controls.onPowerUp = () => this.powerUp();
+    this.controls.onSuper = () => this.superDown();
     this.controls.onSwitch = () => this.openSwitch();
     // controller: rumble with the screen shake, swap the on-screen hints
     this.fx.onShake = (a) => this.controls.pad.rumble(a);
@@ -755,7 +760,7 @@ export class Game {
         const to = this._v1.set(P.pos.x, P.feetY + 1.1, P.pos.z).sub(pr.pos).normalize();
         pr.dir.lerp(to, Math.min(1, pr.homing * dt)).normalize();
       }
-      const hitWall = this.world.isBlocked(pr.pos.x, pr.pos.z, 0.5) && this.world.buildingHeightAt(pr.pos.x, pr.pos.z) > pr.pos.y;
+      const hitWall = this.world.isBlocked(pr.pos.x, pr.pos.z, 0.5) && this.world.solidHeightAt(pr.pos.x, pr.pos.z, 0.5) > pr.pos.y;
       let hitBot = false;
       if (!fromBot) {
         for (const b of this.bots) {
@@ -775,6 +780,7 @@ export class Game {
             this.killBot(b, fromBot ? { byBot: pr.bot, cause: 'fire' } : { byPlayer: true, cause: 'fire' });
           }
         }
+        if (!fromBot) this.hitProps(pr.pos.x, pr.pos.z, 6, 400, 'blast');
         if (fromBot && this.player?.ch.alive) {
           const dP = chestDist(this.player.ch, pr.pos);
           if (dP < 6) this.damagePlayer(dP < 2.5 ? 999 : 60, pr.bot);
@@ -789,6 +795,7 @@ export class Game {
   powerDown() {
     if (this.state !== 'playing' || !this.player?.ch.alive) return;
     const P = this.player;
+    if (P.super || P.meteor?.carry) return;
     const powers = [P.powerMain];
     if (P.twoUntil > now() && P.secondPower) powers.push(P.secondPower);
     for (const pw of powers) {
@@ -858,6 +865,7 @@ export class Game {
             b.ch.vel.set(0, 0, 0);
           }
         }
+        this.hitProps(px, pz, 10, 0, 'ice');
         break;
       }
       case 'teleport': {
@@ -1127,7 +1135,10 @@ export class Game {
             this.vfx.slam(nx, nz);
             this.fx.emit(nx, Math.max(0.5, ny), nz, { count: 12, shape: 'puff', color: FXC.dust, color2: FXC.dustDeep, speed: 6, life: 0.7, size: 1.9, gravity: 0, drag: 3, spread: 1.3 });
             this.fx.emit(nx, Math.max(0.5, ny), nz, { count: 10, shape: 'shard', color: 0xb8bec6, color2: 0x5d636c, speed: 9, life: 0.7, size: 1.1, gravity: -16, spin: 10 });
-            this.world.removeLiftable(th.prop);
+            const heavy = th.prop.type === 'car';
+            th.prop.hp = 0; th.prop.mesh.position.set(nx, Math.max(0, ny), nz);
+            this.breakProp(th.prop, 'thrown');                       // it breaks (and pays) like any other prop
+            this.hitProps(nx, nz, heavy ? 3.4 : 2.4, heavy ? 320 : 120, 'thrown');
           }
         } else {
           // soft drop: it just lands where the grip failed
@@ -1159,7 +1170,7 @@ export class Game {
     if (ambush) P.ambushUntil = now() + 1.2;
   }
 
-  superheroLanding() {
+  superheroLanding(carry = null) {
     const P = this.player, ch = P.ch;
     ch.landing();
     SFX.landing();
@@ -1176,9 +1187,17 @@ export class Game {
     this.fx.emit(ch.pos.x, 0.6, ch.pos.z, { count: 12, shape: 'shard', color: 0xb8bec6, color2: 0x5d636c, speed: 11, life: 0.8, size: 1.2, gravity: -18, spin: 10 });
     this.fx.burst(ch.pos.x, 1.0, ch.pos.z, { color: FXC.gold, size: 3.4, dur: 0.26 });
     this.bam(ch.pos.x, 1.6, ch.pos.z, 'boom', 1.3);
-    for (const b of [...this.bots]) {
-      if (b.ch.alive && b.ch.pos.distanceTo(ch.pos) < CONFIG.LANDING_RADIUS && samePlane(b.ch, ch)) this.killBot(b, { byPlayer: true });
+    if (carry?.ch.alive) {
+      // the one you carried takes the whole of it
+      carry.held = false; carry.ch.altitude = 0; carry.ch.setHeld(false);
+      this.energy.scar(ch.pos.x, this.world.groundHeightAt(ch.pos.x, ch.pos.z), ch.pos.z, { kind: 'crater', size: 9, dur: 9, heat: 3 });
+      this.killBot(carry, { byPlayer: true, cause: 'slam' });
     }
+    const R = carry ? 5.5 : CONFIG.LANDING_RADIUS;
+    for (const b of [...this.bots]) {
+      if (b.ch.alive && !b.held && b.ch.pos.distanceTo(ch.pos) < R && samePlane(b.ch, ch)) this.killBot(b, { byPlayer: true });
+    }
+    this.hitProps(ch.pos.x, ch.pos.z, R * 0.8, 400, 'slam');
   }
 
   // ================= PICKUPS =================
@@ -1400,6 +1419,7 @@ export class Game {
   playerDeath(killer) {
     const P = this.player;
     this.cancelTelekinesis(true);
+    this.cancelSuper();
     P.ch.alive = false;
     P.ch.vel.set(0, 0, 0);
     P.ch.flying = false;
@@ -1482,6 +1502,9 @@ export class Game {
 
   backToMenu() {
     this.cancelTelekinesis(true);
+    this.cancelSuper();
+    this.clearSpires();
+    this.geysers.length = 0;
     for (const th of this.thrown) {
       if (th.kind === 'bot' && th.bot.ch.alive) { th.bot.held = false; th.bot.ch.altitude = 0; th.bot.ch.setHeld(false); }
       if (th.kind === 'prop' && th.prop.alive) { th.prop.busy = false; th.prop.mesh.position.y = th.prop.baseY || 0; }
@@ -1537,7 +1560,7 @@ export class Game {
     // motion), so steering is held back until they reach their cancel point.
     const gate = ch.motionGate(wants);
     let allow = gate.scale;
-    if (P.tk) allow = 0;                                  // channelling telekinesis: planted
+    if (P.tk || P.super?.plant) allow = 0;                // channelling telekinesis / a finisher: planted
     else if (P.flameUntil > t) allow = Math.min(allow, 0.35);   // pouring flame: a slow walk
     P.moveK = P.moveK ?? 1;
     P.moveK += (allow - P.moveK) * Math.min(1, dt * (allow < P.moveK ? 18 : 8));
@@ -1589,12 +1612,13 @@ export class Game {
       m.t += dt;
       this.vfx.meteor(ch, m.phase, dt);
       ch.flying = true;   // float pose on the way up, prone dive on the way down
+      const apex = m.apex ?? CONFIG.METEOR_APEX, upT = m.carry ? 0.55 : CONFIG.METEOR_UP_TIME, hangT = m.carry ? 0.5 : CONFIG.METEOR_HANG_TIME;
       if (m.phase === 'up') {
-        ch.altitude = Math.min(CONFIG.METEOR_APEX, ch.altitude + dt * CONFIG.METEOR_APEX / CONFIG.METEOR_UP_TIME);
-        if (m.t >= CONFIG.METEOR_UP_TIME) { m.phase = 'hang'; m.t = 0; }
+        ch.altitude = Math.min(apex, ch.altitude + dt * apex / upT);
+        if (m.t >= upT) { m.phase = 'hang'; m.t = 0; }
       } else if (m.phase === 'hang') {
-        ch.altitude = CONFIG.METEOR_APEX + Math.sin(m.t * 6) * 0.15;
-        if (m.t >= CONFIG.METEOR_HANG_TIME) { m.phase = 'down'; m.t = 0; ch.dive = true; SFX.whoosh(); }
+        ch.altitude = apex + Math.sin(m.t * 6) * 0.15;
+        if (m.t >= hangT) { m.phase = 'down'; m.t = 0; ch.dive = true; SFX.whoosh(); }
       } else {
         ch.altitude -= dt * CONFIG.METEOR_FALL_SPEED;
         this.fx.emitDir(ch.pos.x, ch.altitude + 1, ch.pos.z, this._v1.set(0, 1, 0), { count: 3, shape: 'flame', color: FXC.fireHot, color2: FXC.fireDeep, speed: 6, life: 0.4, size: 2.4, cone: 0.25, jitter: 0.3 });
@@ -1603,13 +1627,14 @@ export class Game {
           ch.altitude = 0;
           ch.dive = false;
           P.meteor = null;
-          this.superheroLanding();
+          this.superheroLanding(m.carry);
         }
       }
+      if (m.carry) this.carryVictim(m, ch);
       // pulse the impact zone on the ground under you while you steer
       if (P.meteor && m.phase !== 'up') {
         m.ringT -= dt;
-        if (m.ringT <= 0) { m.ringT = 0.22; this.fx.ring(ch.pos.x, ch.pos.z, { color: 0xffd166, maxR: CONFIG.LANDING_RADIUS, dur: 0.3 }); }
+        if (m.ringT <= 0) { m.ringT = 0.22; this.fx.ring(ch.pos.x, ch.pos.z, { color: 0xffd166, maxR: m.carry ? 5.5 : CONFIG.LANDING_RADIUS, dur: 0.3 }); }
       }
     } else if (P.flying && P.powerMain.id === 'flight') {
       // cruise at the flight deck, but climb over anything taller in the way and
@@ -1657,6 +1682,8 @@ export class Game {
           this.killBot(b, { byPlayer: true, cause: 'fire' });
         }
       }
+      // ...and whatever on the street will burn (or melt)
+      for (const d of [2.2, 4.6, 7]) this.hitProps(ch.pos.x + fxd.x * d, ch.pos.z + fxd.z * d, 1.5, 150 * dt, 'fire');
     }
 
     // timed effects wearing off
@@ -1697,6 +1724,7 @@ export class Game {
           this.fx.addShake(0.3);
         }
       }
+      if (ch.vel.lengthSq() > 1) this.hitProps(ch.pos.x, ch.pos.z, 1.3 * ch.curScale, 900 * dt, 'stomp');
     }
 
     ch.update(dt, this.time);
@@ -1715,7 +1743,8 @@ export class Game {
       }
       c.repath -= dt;
       c.attackCd -= dt;
-      if (c.repath <= 0 || !c.target?.ch.alive) {
+      if (c.mob && this.mobThink(c, dt)) continue;          // the Mob finisher's copies think for themselves
+      if (!c.mob && (c.repath <= 0 || !c.target?.ch.alive)) {
         c.repath = 1;
         let best = null, bestD = 26;
         for (const b of this.bots) {
@@ -1728,9 +1757,9 @@ export class Game {
       if (c.target) {
         const dx = c.target.ch.pos.x - c.ch.pos.x, dz = c.target.ch.pos.z - c.ch.pos.z;
         const d = Math.hypot(dx, dz);
-        if (d > 1.8) {
-          const gate = c.ch.motionGate(true);
-          c.ch.vel.set((dx / d) * 8.5 * gate.scale, 0, (dz / d) * 8.5 * gate.scale);
+        if (d > (c.mob ? 2.1 : 1.8)) {
+          const gate = c.ch.motionGate(true), sp = (c.mob ? 12 : 8.5) * gate.scale;
+          c.ch.vel.set((dx / d) * sp, 0, (dz / d) * sp);
           c.ch.pos.x += c.ch.vel.x * dt;
           c.ch.pos.z += c.ch.vel.z * dt;
           if (gate.turn) c.ch.yaw = Math.atan2(dx, dz);
@@ -1852,6 +1881,7 @@ export class Game {
     this.updateThrown(dt);
     this.processHits();
     this.updateCorpses(dt);
+    this.updateSpires(dt);
     this.fx.update(dt);
     this.energy.q = this.atmos.lite ? 0.6 : 1;
     this.energy.update(dt);
@@ -1862,7 +1892,9 @@ export class Game {
     if (this.state === 'playing') {
       this.updatePlayer(dt, input);
       this.updateTelekinesis(dt);
+      this.updateSuper(dt);
       this.updateClones(dt);
+      this.updateProps(dt);
 
       // the director decides when your story ends
       const ev = this.director.update(dt);
@@ -1880,6 +1912,8 @@ export class Game {
       const main = P.powerMain;
       const cdLeft = Math.max(0, (P.cds[main.id] || 0) - t);
       this.ui.setPowerButton(main, cdLeft / main.cooldown);
+      const sup = SUPERS[main.id];
+      this.ui.setSuperButton(main, sup, Math.max(0, (P.cds['super:' + main.id] || 0) - t) / sup.cooldown);
       this.lbTimer -= dt;
       if (this.lbTimer <= 0) {
         this.lbTimer = 0.5;
@@ -1934,4 +1968,4 @@ export class Game {
 }
 
 // the larger systems live in their own files and are methods of Game
-Object.assign(Game.prototype, combatMethods);
+Object.assign(Game.prototype, combatMethods, superMethods, propMethods);

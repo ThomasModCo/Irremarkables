@@ -13,6 +13,8 @@ import { MX } from './rig.js';
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 const FADE = 0.16;
+// strides blend in step: a walk that becomes a run picks up on the same foot
+const LOCO = new Set(['walking_2', 'fast_run_4', 'walking_backwards', 'running_backward_2']);
 const FLY_HIPS_DROP = 11.5;   // the flying clip hovers ~13 units up; keep it near the group origin
 
 export class Animator {
@@ -34,13 +36,17 @@ export class Animator {
     this.bones = mesh.skeleton.bones;
   }
 
-  action(name) {
-    let a = this.actions[name];
+  // alt: a second instance of the same clip, so a move can blend into a fresh
+  // run of itself (the same punch twice, a flinch on top of a flinch) instead
+  // of snapping back to its first frame
+  action(name, alt = false) {
+    const key = alt ? name + '~' : name;
+    let a = this.actions[key];
     if (!a) {
       const clip = ANIM.clips[name];
       if (!clip) return null;
-      a = this.mixer.clipAction(clip);
-      this.actions[name] = a;
+      a = this.mixer.clipAction(alt ? clip.clone() : clip);
+      this.actions[key] = a;
     }
     return a;
   }
@@ -54,6 +60,10 @@ export class Animator {
       a.reset().setLoop(THREE.LoopRepeat, Infinity);
       a.clampWhenFinished = false;
       a.enabled = true;
+      if (this.base && LOCO.has(name) && LOCO.has(this.baseName)) {
+        const from = ANIM.duration[this.baseName], to = ANIM.duration[name];
+        if (from > 0 && to > 0) a.time = (((this.base.time / from) % 1) + 1) % 1 * to;
+      }
       a.play();
       if (this.over) {
         // an override owns the body: park both (disabled, but with full weight so
@@ -77,10 +87,10 @@ export class Animator {
   // ---- overrides (full body, one-shot) ----
   // cancelAt: clip time (s) after which moving may cut the rest of the move short
   startOverride(name, { mode, timeScale = 1, end = 1, loop = false, fade = FADE, cancelAt = Infinity } = {}) {
-    const a = this.action(name);
+    let a = this.action(name);
     if (!a) return null;
-    if (this.over && this.over.action !== a) this.over.action.fadeOut(fade);
-    else if (this.over && this.over.action === a) { /* restart below */ }
+    if (this.over && this.over.action === a) a = this.action(name, true);   // the same move again: blend into a second copy of it
+    if (this.over) this.over.action.fadeOut(fade);
     a.reset();
     a.setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce, loop ? Infinity : 1);
     a.clampWhenFinished = true;

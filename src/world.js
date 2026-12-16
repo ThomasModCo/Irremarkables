@@ -343,6 +343,9 @@ export class World {
     this.drift = 0;
     this.xray = false;
     this.orphans = [];
+    this.extra = [];        // colliders the game adds at run time (ice spires, vaults)
+    this.onChunk = null;    // a chunk streamed in / is about to go (props.js seeds its finds)
+    this.onChunkGone = null;
 
     // permanent daytime atmosphere for both biomes
     scene.fog = new THREE.Fog(0xcfe5f8, 60, 142);
@@ -480,8 +483,10 @@ export class World {
           if (Math.max(Math.abs(cx - fcx), Math.abs(cz - fcz)) !== r) continue;
           const key = cx + ':' + cz;
           if (!this.chunks.has(key)) {
-            this.chunks.set(key, this.buildChunk(cx, cz));
+            const chunk = this.buildChunk(cx, cz);
+            this.chunks.set(key, chunk);
             this._near?.clear();
+            this.onChunk?.(chunk);
             budget--;
           }
         }
@@ -499,6 +504,7 @@ export class World {
   }
 
   disposeChunk(chunk) {
+    this.onChunkGone?.(chunk);
     for (const l of chunk.liftables) {
       if (!l.alive) continue;
       if (l.busy) {
@@ -1195,7 +1201,7 @@ export class World {
     const key = cx * 1e6 + cz;
     this._near = this._near || new Map();
     let out = this._near.get(key);
-    if (out) return out;
+    if (out) return this.extra.length ? out.concat(this.extra) : out;
     out = [];
     this._near.set(key, out);
     for (let ix = cx - 1; ix <= cx + 1; ix++) {
@@ -1204,7 +1210,7 @@ export class World {
         if (chunk) out.push(...chunk.colliders);
       }
     }
-    return out;
+    return this.extra.length ? out.concat(this.extra) : out;
   }
 
   resolve(pos, radius, y = 0) {
@@ -1281,8 +1287,16 @@ export class World {
   buildingHeightAt(x, z) {
     let h = 0;
     for (const c of this.collidersNear(x, z)) {
-      if (Math.abs(x - c.x) < c.hw && Math.abs(z - c.z) < c.hd) h = Math.max(h, c.h);
+      if (!c.prop && Math.abs(x - c.x) < c.hw && Math.abs(z - c.z) < c.hd) h = Math.max(h, c.h);
     }
+    return h;
+  }
+
+  // the same, counting what the game has stood up at run time (ice spires, a
+  // vault): those stop shots and bodies but aren't buildings to fly or film over
+  solidHeightAt(x, z, pad = 0) {
+    let h = this.buildingHeightAt(x, z);
+    for (const c of this.extra) if (Math.abs(x - c.x) < c.hw + pad && Math.abs(z - c.z) < c.hd + pad) h = Math.max(h, c.h);
     return h;
   }
 

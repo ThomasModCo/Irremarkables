@@ -17,6 +17,7 @@ export class Controls {
     this.onAttack = null;
     this.onPowerDown = null;
     this.onPowerUp = null;
+    this.onSuper = null;       // the power's finishing move
     this.onSwitch = null;
 
     this.keys = new Set();
@@ -33,6 +34,7 @@ export class Controls {
       attack: () => this.enabled && this.onAttack?.(),
       powerDown: () => this.enabled && this.onPowerDown?.(),
       powerUp: () => this.onPowerUp?.(),
+      super: () => this.enabled && this.onSuper?.(),
       switch: () => this.onSwitch?.(),
     };
     this.lastPoll = performance.now();
@@ -48,6 +50,7 @@ export class Controls {
       this.keys.add(e.code);
       if (e.code === 'KeyM') this.onAttack?.();
       if (e.code === 'Space') { e.preventDefault(); this.onPowerDown?.(); }
+      if (e.code === 'KeyF' || e.code === 'KeyE' || e.code === 'KeyN') this.onSuper?.();
       if (e.code === 'Tab') this.onSwitch?.();
     });
     window.addEventListener('keyup', (e) => {
@@ -117,6 +120,10 @@ export class Controls {
     powerEl.addEventListener('pointerdown', (e) => {
       e.preventDefault(); e.stopPropagation();
       if (this.enabled) this.onPowerDown?.();
+    });
+    document.getElementById('super-btn').addEventListener('pointerdown', (e) => {
+      e.preventDefault(); e.stopPropagation();
+      if (this.enabled) this.onSuper?.();
     });
     const powerRelease = (e) => {
       e.preventDefault();

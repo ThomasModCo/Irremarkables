@@ -196,7 +196,7 @@ export class UI {
     const hint = $('keys-hint');
     if (!this.keyHint) this.keyHint = hint.innerHTML;
     if (on) {
-      hint.textContent = `LEFT STICK move \u00b7 RIGHT STICK camera \u00b7 ${L.attack} attack \u00b7 ${L.power} or ${L.ok} power (hold for telekinesis) \u00b7 ${L.switch} switch \u00b7 ${L.recenter} recenter camera`;
+      hint.textContent = `LEFT STICK move \u00b7 RIGHT STICK camera \u00b7 ${L.attack} attack \u00b7 ${L.power} or ${L.ok} power (hold for telekinesis) \u00b7 ${L.super} finisher \u00b7 ${L.switch} switch \u00b7 ${L.recenter} recenter camera`;
     } else {
       hint.innerHTML = this.keyHint;
     }
@@ -229,6 +229,19 @@ export class UI {
     circ.style.stroke = power ? '#' + power.color.toString(16).padStart(6, '0') : '#6ea8ff';
     circ.style.strokeDashoffset = String(289 * cooldownFrac);
     $('poweruse-btn').classList.toggle('oncd', cooldownFrac > 0.02);
+  }
+
+  // the finisher: same icon in gold, its move name underneath, its own cooldown
+  setSuperButton(power, sup, cooldownFrac) {
+    if (this.superFor !== power.id) {
+      this.superFor = power.id;
+      $('super-icon').innerHTML = powerIcon(power.id, '100%');
+      $('super-name').textContent = sup.name.toUpperCase();
+    }
+    $('super-circle').style.strokeDashoffset = String(289 * cooldownFrac);
+    const btn = $('super-btn');
+    btn.classList.toggle('oncd', cooldownFrac > 0.02);
+    btn.classList.toggle('ready', cooldownFrac <= 0.02);
   }
 
   setSwitches(n) { $('switch-count').textContent = n; }

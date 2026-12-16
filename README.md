@@ -15,6 +15,48 @@ Pick a superpower, place your bet, and drop into a continuous lobby battle royal
 
 Flight, Super Speed, Invisibility, Telekinesis, Pyrokinesis (rare), Cryokinesis (rare), Teleportation, X-Ray Vision, Shapeshifting, Duplication. You can switch powers a limited number of times per game (3 by default).
 
+Each power has two uses. The **power** button is the utility use (fly, sprint, vanish, lift one thing, a flame jet, a freezing wave, a blink, see through walls, hide as a prop, two copies). The **finisher** button is the fatal one, on its own longer cooldown (`src/supers.js`):
+
+| Power | Finisher | What it does |
+|---|---|---|
+| Flight | Sky Slam | grabs whoever is in reach, carries them up 15 m, dives and slams them into the ground |
+| Super Speed | Lightning Dash | a dash of up to 17 m straight through everyone in the lane |
+| Telekinesis | Maelstrom | lifts every enemy and prop nearby into a vortex overhead, then flings it all outward |
+| Pyrokinesis | Ring of Fire | a ring of flame races out 9.5 m from you |
+| Cryokinesis | Glacier | spires of ice burst from the ground in an arc around you, impaling whoever stands there, and stay for 7.5 s as cover (they block movement and shots) |
+| Duplication | The Mob | seven copies for 12 s; each picks its own enemy near the crowd, and falls in around you when there is nobody to fight. A copy takes two blows |
+| Teleportation | Rift | tears a hole in space ahead of you that drags enemies in, then implodes |
+| X-Ray Vision | Gamma Gaze | a 1.5 s eye beam down your line of sight (turn to sweep it) |
+| Invisibility | Phantom Strike | vanish and cut down the nearest five, one after another, unseen |
+| Shapeshifting | Titan | grow to giant size for 7 s, crushing whoever stood next to you |
+
+## Hand-to-hand combat
+
+`src/combat.js`. The aim is a fight that flows: fast, readable, forgiving of sloppy aim.
+
+- **Combos**: an attack pressed during a swing is remembered and chained the moment the blow lands, so mashing gives a continuous string. Every third connecting blow is a heavier finisher.
+- **Target assist**: an attack picks the enemy you are steering at (or facing), turns the hero onto them and slides in to striking distance, so blows connect without lining up by hand. Anyone right next to you counts from any side; someone behind you and out of arm's reach does not.
+- **Weight**: a blow knocks the enemy back in a slide, staggers them out of their own attack, and freezes the frame for a few hundredths of a second.
+- **Power in the fists**: flyers rise into their big punch and come down on it, pyro blows burst into flame (the finisher scorches everyone close), cryo blows chill and the finisher freezes, a telekinetic finisher shoves the crowd back, teleporters blink to their target instead of lunging, and so on.
+- **Bodies fall**: anyone killed in the air drops under gravity, tumbling, and lands with dust; they slide and settle rather than hanging where they died.
+- **Animation** (`src/anim.js`): every change of clip is a crossfade. Walk and run blend in step (the incoming stride starts on the same foot), a repeated move blends into a second copy of itself instead of snapping back to its first frame, and a strike settles out a little slower than it starts.
+
+## Things to use your powers on
+
+`src/props.js`. Street props (bins, benches, hydrants, parked cars) take damage from blows and powers, break, and pay a few coins. A car explodes and takes anyone beside it; a broken hydrant sprays. Props thrown with telekinesis pay when they smash.
+
+Some finds need a particular power:
+
+| Find | Where | How to get it |
+|---|---|---|
+| Frozen hoard | coins locked in a block of ice | melt it with fire (the flame jet, Ring of Fire, an explosion, Gamma Gaze) |
+| Burning wreck | a parked car on fire | put it out with ice (the freezing wave or Glacier) for a reward; break it instead and it explodes for half the usual coins |
+| Rooftop hoard | a ring of coins on a downtown roof, marked by a gold beacon | fly up to it |
+| Buried cache | invisible | turn on x-ray to see it, then walk over it |
+| Vault | a steel safe on the street | too tough for fists and flame: it takes a finisher that hits the ground it stands on (Ring of Fire, Lightning Dash, Glacier, Rift, Gamma Gaze, Titan, Sky Slam), a fireball, a superhero landing, thrown cars or a giant |
+
+All of these payouts go through the round director like kills and tokens do, so they only pace the on-screen total toward the prize the server already fixed.
+
 ## Collectibles
 
 - **Pills** — Power Absorption (45%), Two Powers (30%), Extra Switch (25%)
@@ -23,11 +65,11 @@ Flight, Super Speed, Invisibility, Telekinesis, Pyrokinesis (rare), Cryokinesis 
 
 ## Controls
 
-| | Move | Turn | Attack | Use power | Switch power | Camera |
-|---|---|---|---|---|---|---|
-| **Mobile** | dynamic joystick (touch anywhere) | joystick | ATTACK button | power button (hold for telekinesis) | SWITCH button | second finger drag |
-| **Desktop** | W / S | A / D | M | Space (hold for telekinesis) | Tab | mouse drag |
-| **Controller** | left stick (tilt to walk, push to run) | right stick | □ / X or R1 / RB | R2 / RT or ✕ / A (hold for telekinesis) | △ / Y | right stick; L2 / LT or R3 snaps it behind you |
+| | Move | Turn | Attack | Use power | Finisher | Switch power | Camera |
+|---|---|---|---|---|---|---|---|
+| **Mobile** | dynamic joystick (touch anywhere) | joystick | ATTACK button | power button (hold for telekinesis) | gold button above the power button | SWITCH button | second finger drag |
+| **Desktop** | W / S | A / D | M | Space (hold for telekinesis) | F (or E, N) | Tab | mouse drag |
+| **Controller** | left stick (tilt to walk, push to run) | right stick | □ / X or R1 / RB | R2 / RT or ✕ / A (hold for telekinesis) | ○ / B or L1 / LB | △ / Y | right stick; L2 / LT or R3 snaps it behind you |
 
 Any PlayStation or Xbox controller works over USB or Bluetooth in a current browser; press a button once so the browser notices it. Button names in the hints switch to match the controller. In the menus, use the D-pad or left stick to move, ✕ / A to choose, ○ / B to go back, L1 / R1 (LB / RB) to change the bet and Options / Menu to drop in. Hits, landings and damage rumble the controller where the browser supports it.
 

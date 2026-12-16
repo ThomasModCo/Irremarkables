@@ -75,13 +75,20 @@
 
       <div class="hud-bottomright">
         <button id="attack-btn" class="action-btn attack-btn"><span>ATTACK</span></button>
-        <button id="poweruse-btn" class="action-btn power-btn">
-          <svg class="cd-ring" viewBox="0 0 100 100"><circle id="cd-circle" cx="50" cy="50" r="46"/></svg>
-          <span id="poweruse-icon">&#9889;</span>
-        </button>
+        <div class="power-col">
+          <button id="super-btn" class="action-btn super-btn" aria-label="Finisher">
+            <svg class="cd-ring" viewBox="0 0 100 100"><circle id="super-circle" cx="50" cy="50" r="46"/></svg>
+            <span id="super-icon"></span>
+            <span id="super-name" class="super-name"></span>
+          </button>
+          <button id="poweruse-btn" class="action-btn power-btn">
+            <svg class="cd-ring" viewBox="0 0 100 100"><circle id="cd-circle" cx="50" cy="50" r="46"/></svg>
+            <span id="poweruse-icon">&#9889;</span>
+          </button>
+        </div>
       </div>
 
-      <div class="keys-hint" id="keys-hint">W/S move &middot; A/D turn &middot; M attack &middot; SPACE power (hold for telekinesis) &middot; TAB switch &middot; drag to look</div>
+      <div class="keys-hint" id="keys-hint">W/S move &middot; A/D turn &middot; M attack &middot; SPACE power (hold for telekinesis) &middot; F finisher &middot; TAB switch &middot; drag to look</div>
 
       <div id="joystick" class="joystick hidden">
         <div class="joy-base"></div>

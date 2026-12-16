@@ -589,6 +589,11 @@ export class World {
     }
     addMerged(towersCool, this.towerMatCool);
     addMerged(towersWarm, this.towerMatWarm);
+    // a small prop that landed inside a wall or tree trunk is simply left out
+    for (let i = liftables.length - 1; i >= 0; i--) {
+      const l = liftables[i];
+      if ((l.type === 'hydrant' || l.type === 'bin') && colliders.some((c) => Math.abs(l.x - c.x) < c.hw + 0.35 && Math.abs(l.z - c.z) < c.hd + 0.35)) liftables.splice(i, 1);
+    }
     for (const l of liftables) {
       l.mesh.castShadow = RUNTIME.shadows;
       // props rest on whatever they were placed on, not on the bare ground plane
@@ -663,6 +668,9 @@ export class World {
     }
     if (Math.random() < 0.45) this.spawnCar(liftables, ox + rand(-B / 3, B / 3), oz + pick([-1, 1]) * (B / 2 + 1.6), 0);
     if (Math.random() < 0.3) this.spawnBin(liftables, ox + pick([-1, 1]) * (B / 2 - 1), oz + rand(-B / 3, B / 3));
+    // more to break (and to throw): a hydrant on the kerb, the odd extra bin
+    if (Math.random() < 0.45) this.spawnHydrant(liftables, ox + pick([-1, 1]) * (B / 2 - 0.7), oz + rand(-B / 2.4, B / 2.4));
+    if (Math.random() < 0.25) this.spawnBin(liftables, ox + rand(-B / 3, B / 3), oz + pick([-1, 1]) * (B / 2 - 0.9));
   }
 
   // Modelled houses (reskin). Each kind keeps the procedural footprint,
@@ -957,6 +965,7 @@ export class World {
       if (Math.random() < 0.4) this.lamppost(vc, ox - B / 2 + 0.8, oz - B / 2 + 0.8);
       if (Math.random() < 0.4) this.spawnBench(liftables, ox + pick([-1, 1]) * (B / 2 - 1.6), oz + rand(-6, 6), Math.PI / 2);
       if (Math.random() < 0.35) this.spawnBin(liftables, ox + rand(-B / 3, B / 3), oz + pick([-1, 1]) * (B / 2 - 1));
+      if (Math.random() < 0.3) this.spawnBin(liftables, ox + pick([-1, 1]) * (B / 2 - 1), oz + rand(-B / 3, B / 3));
       // planter trees soften the street
       if (Math.random() < 0.45) {
         const tx = ox + pick([-1, 1]) * (B / 2 - 1.6), tz = oz + rand(-6, 6);
@@ -966,6 +975,7 @@ export class World {
       }
     }
     if (Math.random() < 0.55) this.spawnCar(liftables, ox + pick([-1, 1]) * (B / 2 + 1.6), oz + rand(-B / 3, B / 3), Math.PI / 2);
+    if (Math.random() < 0.5) this.spawnHydrant(liftables, ox + rand(-B / 2.4, B / 2.4), oz + pick([-1, 1]) * (B / 2 - 0.7));
   }
 
   towerTint(warm, shade) {
@@ -1161,6 +1171,10 @@ export class World {
 
   spawnBin(liftables, x, z) {
     liftables.push(this.makeLiftable(this.propGeos('bin'), x, z, 'bin', 0.8));
+  }
+
+  spawnHydrant(liftables, x, z) {
+    liftables.push(this.makeLiftable(this.propGeos('hydrant'), x, z, 'hydrant', 0.6));
   }
 
   spawnBench(liftables, x, z, ry) {

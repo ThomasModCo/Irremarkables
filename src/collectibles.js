@@ -67,7 +67,10 @@ export function makeTokenParts() {
 
 export class Collectibles {
   constructor(scene, world) {
-    this.scene = scene;
+    // coins and pickups all hang off one group (hidden while the lobby is up)
+    this.root = new THREE.Group();
+    scene.add(this.root);
+    this.scene = scene = this.root;
     this.world = world;
 
     // ---- idle tokens (instanced coins) ----

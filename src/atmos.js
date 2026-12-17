@@ -217,6 +217,9 @@ export class Atmosphere {
     for (const c of world.clouds || []) c.spr.material.color.set(LOOK.cloud);
   }
 
+  // the lobby is a studio: no dust in the air there
+  setStudio(on) { if (this.motePts) this.motePts.visible = !on; }
+
   motes() {
     const N = this.touch ? 90 : 170, BOX = 34;
     const pos = new Float32Array(N * 3), seed = new Float32Array(N);

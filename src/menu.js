@@ -1,5 +1,8 @@
-// The lobby scene: the hero you're about to play stands on a street of the
-// living city, and the game films them.
+// The lobby scene: the hero you're about to play, alone in a studio, and the
+// game films them. The city, the other heroes and the coins are all put away
+// while the lobby is up: behind the hero is a blue comic-book backdrop (a
+// sunburst and print dots, always centred on them) and a floor that dissolves
+// into it, so nothing competes with who you're choosing.
 //
 //  * the hero idles, and every few seconds shows what they do: their power
 //    (a flyer lifts off, a pyro pours flame, a shapeshifter folds into a car
@@ -8,8 +11,8 @@
 //    portrait, an orbit, over the shoulder at the city, a crane
 //  * changing hero swaps them in a burst of their colour, rising out of a
 //    landing, with a quick push-in. It never blocks: flip as fast as you like
-//  * DROP IN starts the round right there: the same hero, the same spot, and
-//    the lens glides down onto their shoulder
+//  * DROP IN brings the city back in a flash, with the same hero on the same
+//    spot, and the lens glides down onto their shoulder
 //
 // These are methods of Game (installed onto its prototype by game.js).
 import * as THREE from 'three';
@@ -168,15 +171,24 @@ const ACTS = {
     end(g, M, ch) { ch.pos.copy(M.pos); },
   },
   xray: {
-    dur: 3.1, shot: 'wide',
+    // scanning pulses roll out from the eyes
+    dur: 2.6, shot: 'portrait',
     start(g, M, ch) {
       ch.cast('xray');
       SFX.play('xray', 0.5);
       g.vfx.xray(M.pos.x, ch.groundY + 1.2, M.pos.z);
-      g.world.setXray(true); g.collectibles.setXray(true);
+      this.n = 0;
     },
-    tick(g, M, ch, t) { if (t > 2.5 && !this.off) { this.off = true; g.world.setXray(false); g.collectibles.setXray(false); } },
-    end(g) { this.off = false; g.world.setXray(false); g.collectibles.setXray(false); },
+    tick(g, M, ch, t) {
+      if (this.n < 3 && t > 0.15 + this.n * 0.55) {
+        this.n++;
+        const y = ch.groundY + 1.62, c = 0xd0ff5c;
+        g.energy.dome(M.pos.x, y, M.pos.z, { color: c, radius: 5.5, dur: 0.6 });
+        g.energy.halo(M.pos.x + Math.sin(ch.yaw) * 0.2, y, M.pos.z + Math.cos(ch.yaw) * 0.2, { color: c, size: 1.7, dur: 0.3, hdr: 2.2 });
+        g.fx.ring(M.pos.x, M.pos.z, { color: c, maxR: 6, dur: 0.6 });
+        g.atmos.flash(M.pos.x, y, M.pos.z, c, 12, 0.3, 12);
+      }
+    },
   },
   shapeshift: {
     // the Road Rage car, standing still: in, a rev on its springs, and back
@@ -251,66 +263,132 @@ const ACTS = {
   },
 };
 
+// ---- the studio ----
+// The backdrop is drawn in screen space, behind everything: bright blue behind
+// the hero, deep at the corners, a slow sunburst, print dots toward the edges.
+const BACK_FRAG = /* glsl */`
+uniform vec2 uCenter; uniform float uAspect, uTime, uCell;
+uniform vec3 uHot, uMid, uDeep;
+varying vec2 vUv;
+void main() {
+  vec2 p = vUv - uCenter; p.x *= uAspect;
+  float r = length(p), a = atan(p.y, p.x);
+  vec3 col = mix(uMid, uDeep, smoothstep(0.12, 1.0, r));
+  col = mix(uHot, col, smoothstep(0.0, 0.46, r));
+  float ray = step(0.5, fract((a + uTime * 0.025) / 6.2831853 * 13.0));
+  col *= 1.0 + (ray - 0.5) * 0.2 * smoothstep(0.05, 0.4, r);
+  vec2 g = mat2(0.866, -0.5, 0.5, 0.866) * gl_FragCoord.xy / uCell;
+  float d = length(fract(g) - 0.5);
+  float dots = 1.0 - smoothstep(-0.05, 0.05, d - 0.62 * sqrt(clamp((r - 0.3) * 0.9, 0.0, 1.0)));
+  col = mix(col, uDeep * 0.55, dots * 0.55);
+  gl_FragColor = vec4(col, 1.0);
+  #include <colorspace_fragment>
+}`;
+// The floor: a disc under the hero that breaks into dots and is gone before it reaches a horizon.
+const FLOOR_FRAG = /* glsl */`
+uniform vec3 uC, uNear, uFar; uniform float uCell;
+varying vec3 vW;
+void main() {
+  float r = length(vW.xz - uC.xz);
+  vec3 col = mix(uNear, uFar, smoothstep(0.0, 11.0, r));
+  col *= 1.0 + 0.22 * (smoothstep(0.07, 0.0, abs(r - 3.0)) + 0.6 * smoothstep(0.05, 0.0, abs(r - 6.2)));
+  float I = 1.0 - smoothstep(5.5, 15.0, r);
+  vec2 g = mat2(0.866, -0.5, 0.5, 0.866) * gl_FragCoord.xy / uCell;
+  float cov = I > 0.985 ? 1.0 : 1.0 - smoothstep(-0.06, 0.06, length(fract(g) - 0.5) - 0.74 * sqrt(I));
+  gl_FragColor = vec4(col, cov);
+  #include <colorspace_fragment>
+}`;
+
 export const menuMethods = {
   initMenu() {
+    const lin = (h) => new THREE.Color(h);
+    const back = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
+      vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 1.0, 1.0); }', fragmentShader: BACK_FRAG,
+      uniforms: { uCenter: { value: new THREE.Vector2(0.5, 0.5) }, uAspect: { value: 1.6 }, uTime: { value: 0 }, uCell: { value: 9 },
+        uHot: { value: lin(0x74bbff) }, uMid: { value: lin(0x2f6fe0) }, uDeep: { value: lin(0x15308c) } },
+      depthTest: false, depthWrite: false, fog: false,
+    }));
+    back.frustumCulled = false; back.renderOrder = -1000;
+    const floor = new THREE.Mesh(new THREE.CircleGeometry(17, 48).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({
+      vertexShader: 'varying vec3 vW; void main() { vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }', fragmentShader: FLOOR_FRAG,
+      uniforms: { uC: { value: new THREE.Vector3() }, uCell: { value: 9 }, uNear: { value: lin(0x3a72e0) }, uFar: { value: lin(0x1c3d9c) } },
+      transparent: true, depthWrite: false, fog: false,
+    }));
+    floor.frustumCulled = false; floor.renderOrder = -900;
+    for (const m of [back, floor]) { m.userData.noOutline = true; m.userData.toonDone = true; m.visible = false; this.scene.add(m); }
+    this.studio = { back, floor, on: false };
+
     this.show = { ch: null, power: null, ready: false, pos: new THREE.Vector3(), yaw: 0, side: 1, act: null, actT: 0, nextAct: 0, lastAct: null,
-      shot: null, shotT: 0, shotDur: 5, lastShots: [], push: 0, look: new THREE.Vector3(), alt: 0 };
+      shot: null, shotT: 0, shotDur: 5, lastShots: [], push: 0, look: new THREE.Vector3(), alt: 0, staged: false };
   },
 
-  // (re)enter the lobby: find a spot, stand the hero on it
+  // the studio on: the city, its people and its coins are put away. Off: they're back.
+  setStudio(on) {
+    const S = this.studio;
+    if (S.on === on) return;
+    S.on = on;
+    S.back.visible = S.floor.visible = on;
+    this.world.setShown(!on);
+    this.collectibles.root.visible = !on;
+    this.atmos.setStudio(on);
+    for (const b of this.bots) b.ch.setShown(!on);
+    if (on) this.projectiles = [];
+  },
+
+  // (re)enter the lobby: lights up on the studio, the hero on their mark
   enterMenu() {
-    const M = this.show;
-    this.leaveMenu();
-    M.power = this.ui.power;
-    M.wanted = true;
-  },
-
-  // a clear bit of street near where the action last was, facing into the light
-  menuStage() {
     const M = this.show, W = this.world;
-    if (!W.chunks.size) return false;
-    let best = null;
-    for (let i = 0; i < 140; i++) {
-      const p = W.randomOpenPos(W.focus, 3, 55);
-      let ok = W.groundHeightAt(p.x, p.z) < 0.6, clear = 0;
-      for (let a = 0; a < 12 && ok; a++) {
-        const sx = Math.sin(a * 0.5236), sz = Math.cos(a * 0.5236);
-        for (const r of [1.5, 3, 4.5, 6.5, 8.5]) { if (W.isBlocked(p.x + sx * r, p.z + sz * r, 0.8)) { if (r <= 4.5) ok = false; break; } clear++; }
-        // nothing leafy to stand in or film through
-        if (ok && W.occlusionT(p.x, 1.2, p.z, p.x + sx * 4.5, 1.2, p.z + sz * 4.5, 0.3) < 1) ok = false;
-      }
-      if (!ok) continue;
-      if (!best || clear > best.clear) best = { p, clear };
-      if (clear >= 54) break;
-    }
-    const p = best ? best.p : W.randomOpenPos(W.focus, 3, 40);
-    M.pos.set(p.x, 0, p.z);
-    const so = W.sunOffset;
+    this.leaveMenu();
+    this.setStudio(true);
+    M.power = this.ui.power;
+    M.pos.set(W.focus.x, 0, W.focus.z);
+    M.staged = false;
     M.side = Math.random() < 0.5 ? -1 : 1;
+    const so = W.sunOffset;
     M.yaw = (so ? Math.atan2(so.x, so.z) : 0) + M.side * rand(0.35, 0.8);      // three-quarters into the low sun
     const ch = new Character(this.scene, { name: '', isPlayer: true, power: M.power });
     ch.pos.copy(M.pos); ch.yaw = M.yaw; ch.rootScale = 0;
     ch.noFloat = true;                       // lift-offs go straight to the hover (no arms-out float for the camera)
     if (ch.label) ch.label.visible = false;
     M.ch = ch;
-    M.ready = true; M.wanted = false;
+    M.ready = true;
     M.act = null; M.lastAct = null;
     M.nextAct = this.time + rand(1.6, 2.4);
     M.lastShots.length = 0;
     this.menuCut('reveal', M.side);
     M.push = 0;
-    // nobody else on the mark
-    for (const b of this.bots) if (b.ch.pos.distanceTo(M.pos) < 6) { const a = rand(0, Math.PI * 2); b.ch.pos.x = M.pos.x + Math.sin(a) * 9; b.ch.pos.z = M.pos.z + Math.cos(a) * 9; this.world.resolve(b.ch.pos, 0.6, 0); }
-    return true;
+    this.menuStage();
   },
 
-  // the round is starting (or the lobby is being rebuilt): clear the set
+  // The mark is also where the round will start, so once the city has streamed
+  // in around it, move it (unseen: the studio moves with it) onto open, level street.
+  menuStage() {
+    const M = this.show, W = this.world;
+    if (M.staged || !W.chunks.size || M.act) return;
+    let best = null;
+    for (let i = 0; i < 60; i++) {
+      const p = W.randomOpenPos(M.pos, 0, 30);
+      if (W.groundHeightAt(p.x, p.z) > 0.3) continue;
+      let clear = 0;
+      for (let a = 0; a < 8; a++) for (const r of [1.5, 3, 5]) { if (W.isBlocked(p.x + Math.sin(a * 0.785) * r, p.z + Math.cos(a * 0.785) * r, 0.8)) break; clear++; }
+      if (!best || clear > best.clear) best = { p, clear };
+      if (clear >= 24) break;
+    }
+    if (!best) return;
+    M.pos.set(best.p.x, 0, best.p.z);
+    M.ch.pos.copy(M.pos);
+    M.ch.groundY = W.groundHeightAt(M.pos.x, M.pos.z);
+    M.staged = true;
+  },
+
+  // the round is starting (or the lobby is being rebuilt): strike the set
   leaveMenu() {
     const M = this.show;
     this.menuActEnd();
     if (M.ch) { M.ch.dispose(); M.ch = null; }
-    M.ready = false; M.wanted = false;
+    M.ready = false;
     this.camera.clearViewOffset();
+    this.setStudio(false);
   },
 
   menuActEnd() {
@@ -350,37 +428,19 @@ export const menuMethods = {
   },
 
   // ---- the director ----
-  // is the lens position free of walls and leaves, with a clear line to the hero?
-  menuClear(x, y, z) {
-    const M = this.show, W = this.world, hy = 1.4;
-    if (W.buildingHeightAt(x, z) > y - 0.3) return false;
-    for (let i = 1; i < 8; i++) { const f = i / 8; if (W.buildingHeightAt(M.pos.x + (x - M.pos.x) * f, M.pos.z + (z - M.pos.z) * f) > hy + (y - hy) * f) return false; }
-    return W.occlusionT(M.pos.x, hy, M.pos.z, x, y, z, 0.7) >= 1;
-  },
   menuPose(shot, side, k, out) {
     const M = this.show, az = M.yaw + side * lerp(shot.az[0], shot.az[1], k), d = lerp(shot.d[0], shot.d[1], k);
     return out.set(M.pos.x + Math.sin(az) * d, lerp(shot.h[0], shot.h[1], k), M.pos.z + Math.cos(az) * d);
-  },
-  menuShotOk(shot, side) {
-    const gy = this.world.groundHeightAt(this.show.pos.x, this.show.pos.z);
-    for (const k of [0, 0.5, 1]) { const p = this.menuPose(shot, side, k, this._v2); if (!this.menuClear(p.x, p.y + gy, p.z)) return false; }
-    return true;
   },
   // cut to a shot (by id, or the next one in a shuffled run that alternates tight and wide)
   menuCut(id = null, side = null) {
     const M = this.show;
     let shot = id ? SHOT[id] : null, sd = side ?? (Math.random() < 0.5 ? -1 : 1);
-    if (shot && !this.menuShotOk(shot, sd)) { if (this.menuShotOk(shot, -sd)) sd = -sd; else shot = null; }
     if (!shot) {
       const last = M.shot, pool = SHOTS.filter((s) => !s.only && s !== last && !M.lastShots.includes(s.id));
       pool.sort(() => Math.random() - 0.5);
       pool.sort((a, b) => (a.size === last?.size ? 1 : 0) - (b.size === last?.size ? 1 : 0));   // a different size of shot first
-      for (const s of pool) {
-        const s1 = Math.random() < 0.5 ? -1 : 1;
-        if (this.menuShotOk(s, s1)) { shot = s; sd = s1; break; }
-        if (this.menuShotOk(s, -s1)) { shot = s; sd = -s1; break; }
-      }
-      shot = shot || SHOT.reveal;
+      shot = pool[0] || SHOT.reveal;
     }
     M.shot = shot; M.shotSide = sd; M.shotT = 0; M.shotDur = rand(shot.dur[0], shot.dur[1]);
     M.lastShots.push(shot.id); if (M.lastShots.length > 4) M.lastShots.shift();
@@ -389,14 +449,9 @@ export const menuMethods = {
   // every frame the lobby is up
   updateMenu(dt) {
     const M = this.show;
-    if (!M.ready) { if (!M.wanted || !this.menuStage()) { this.updateCameraMenu(dt); return; } }
+    if (!M.ready) return;
+    this.menuStage();
     const ch = M.ch, t = this.time;
-
-    // the lobby brawls on around the hero, not through them
-    for (const b of this.bots) {
-      const dx = b.ch.pos.x - M.pos.x, dz = b.ch.pos.z - M.pos.z, d = Math.hypot(dx, dz);
-      if (d < 5 && d > 0.01 && !b.held) { const push = (5 - d) * 2.4 * dt; b.ch.pos.x += (dx / d) * push; b.ch.pos.z += (dz / d) * push; }
-    }
 
     // ---- what the hero is doing
     if (M.act) {
@@ -436,5 +491,15 @@ export const menuMethods = {
     // keep the hero clear of the page: up from the deal on a phone, a touch right of the name plate on a desktop
     const w = this.canvas.clientWidth || 1, h = this.canvas.clientHeight || 1, tall = h > w;
     cam.setViewOffset(w, h, tall ? 0 : -w * 0.03, h * (tall ? 0.085 : 0.05), w, h);
+
+    // the studio follows the mark: floor under it, the sunburst behind it on screen
+    const S = this.studio, bu = S.back.material.uniforms, fu = S.floor.material.uniforms;
+    cam.updateMatrixWorld();
+    const sp = this.project(this._v1.copy(this.camTarget));           // (what the shot is aimed at, so it sits behind them in every framing)
+    if (sp) bu.uCenter.value.set(sp.x / w, 1 - sp.y / h);
+    const cell = Math.max(6, (h * this.renderer.getPixelRatio()) / 84);
+    bu.uAspect.value = w / h; bu.uTime.value = t; bu.uCell.value = cell;
+    S.floor.position.set(M.pos.x, gy + 0.02, M.pos.z);
+    fu.uC.value.set(M.pos.x, 0, M.pos.z); fu.uCell.value = cell;
   },
 };

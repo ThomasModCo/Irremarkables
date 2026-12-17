@@ -6,13 +6,14 @@ Pick a superpower, place your bet, and drop into a continuous lobby battle royal
 
 ## The lobby
 
-`src/menu.js`. The main menu is the hero you are about to play, standing on a street of the live city, on film.
+`src/menu.js`. The main menu is the hero you are about to play, alone in a studio, on film. The city, the other heroes and the coins are all put away (and paused) while the lobby is up, so nothing competes with who you are choosing.
 
-- **The hero** idles, and every few seconds shows what they do: the flyer lifts off and hovers, the speedster runs two laps in a blur, the pyro pours flame, the telekinetic floats something off the street, the teleporter blinks away and back, x-ray turns the city see-through, the shapeshifter folds into the Road Rage car and back, the duplicator is suddenly three. Between those: a fist pump, a bit of shadow-boxing.
-- **The camera** cuts between slow cinematic moves (a low hero angle, a portrait, an orbit, over the shoulder at the city, a crane, a tilt up from the boots), shuffled, alternating tight and wide, and checked against walls and trees so the lens is never inside one. A power that needs room cuts to a shot that shows it.
+- **The backdrop** is a blue comic-book panel drawn behind everything: bright behind the hero, deep at the corners, a slow sunburst and print dots toward the edges, always centred on what the shot is aimed at. The floor is a disc under the hero that breaks into dots before it reaches a horizon.
+- **The hero** idles, and every few seconds shows what they do: the flyer lifts off and hovers, the speedster runs two laps in a blur, the pyro pours flame, the telekinetic floats a bin, the teleporter blinks away and back, x-ray sends out scanning pulses, the shapeshifter folds into the Road Rage car and back, the duplicator is suddenly three. Between those: a fist pump, a bit of shadow-boxing.
+- **The camera** cuts between slow cinematic moves (a low hero angle, a portrait, an orbit, over the shoulder, a crane, a tilt up from the boots), shuffled, alternating tight and wide. A power that needs room cuts to a shot that shows it.
 - **Changing hero** (the arrows on screen, ← / →, a swipe, the roster strip, D-pad or right stick) swaps them in a burst of their colour, rising out of a landing, with a quick push-in. It never blocks, so you can flip through as fast as you press. Rare heroes outside the current rotation can be looked at but not played.
 - **The page** only frames the scene: who they are on the left (name, a caption, their power and their finisher), the stake tiles and DROP IN on the right (under the thumb on a phone). The accent colour follows the hero; the stake and the button stay yellow so the money is always in the same place.
-- **DROP IN** starts the round on that hero, on the mark they were standing on, and the lens glides down onto their shoulder. It is a deliberate press, never "click anywhere": it places a real stake. Enter or Space on a keyboard; on a controller the highlight starts on it, so ✕ / A (or Options / Menu) drops in.
+- **DROP IN** brings the city back in a flash with that hero standing in it, and the lens glides down onto their shoulder. It is a deliberate press, never "click anywhere": it places a real stake. Enter or Space on a keyboard; on a controller the highlight starts on it, so ✕ / A (or Options / Menu) drops in.
 
 ## How the game works
 

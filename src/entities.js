@@ -159,6 +159,7 @@ export class Character {
       const capeColor = P.primary.clone().lerp(P.secondary, 0.4);
       this.cape = new Cape(this.scene, { rows: cs.rows, cols: 7, width: rig.capeWidth * this.unitScale, length: cs.len * this.heightM, color: capeColor });
       this.capePins = rig.pins.map(() => new THREE.Vector3());
+      if (this.hidden) this.cape.visible = false;    // (a look rebuilt while put away stays put away)
     }
     this.applyOpacity();
   }
@@ -213,6 +214,13 @@ export class Character {
     if (this.cape) this.cape.visible = false;
     this.aura.visible = false;
     if (this.label) this.label.visible = false;
+  }
+
+  // put the whole hero (cape included) out of sight, or back
+  setShown(on) {
+    this.hidden = !on;
+    this.group.visible = on;
+    if (this.cape) this.cape.visible = on && !this.propMesh;
   }
 
   undisguise() {

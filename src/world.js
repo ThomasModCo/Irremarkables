@@ -343,6 +343,9 @@ export class World {
     this.drift = 0;
     this.xray = false;
     this.orphans = [];
+    // every chunk hangs off this, so the whole city can be put away at once (the lobby is a studio)
+    this.root = new THREE.Group();
+    scene.add(this.root);
     this.extra = [];        // colliders the game adds at run time (ice spires, vaults)
     this.onChunk = null;    // a chunk streamed in / is about to go (props.js seeds its finds)
     this.onChunkGone = null;
@@ -503,6 +506,14 @@ export class World {
     }
   }
 
+  // the city, its sky and its clouds: shown for a round, put away for the lobby
+  setShown(on) {
+    this.root.visible = on;
+    if (this.skyDome) this.skyDome.visible = on;
+    for (const c of this.clouds || []) c.spr.visible = on;
+    for (const o of this.orphans) o.mesh.visible = on;
+  }
+
   disposeChunk(chunk) {
     this.onChunkGone?.(chunk);
     for (const l of chunk.liftables) {
@@ -516,7 +527,7 @@ export class World {
         this.destroyLiftableMesh(l);
       }
     }
-    this.scene.remove(chunk.group);
+    this.root.remove(chunk.group);
     chunk.group.traverse((o) => {
       if (o.geometry && !o.userData.shared) o.geometry.dispose();
       if (o.userData.authored) o.material?.dispose?.();   // per-instance paint
@@ -602,7 +613,7 @@ export class World {
       group.add(l.mesh);
     }
 
-    this.scene.add(group);
+    this.root.add(group);
     return { cx, cz, theme, group, colliders, platforms, liftables, dressing, occluders: vc.occ };
   }
 

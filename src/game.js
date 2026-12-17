@@ -646,7 +646,7 @@ export class Game {
     if (this.player) this.player.ch.dispose();
     const ch = new Character(this.scene, { name: 'YOU', isPlayer: true, power });
     // the hero from the lobby, on the mark they were standing on
-    const stage = this.show.ready ? this.show : null;
+    const stage = this.show.ready && this.show.staged ? this.show : null;
     const p = stage ? { x: stage.pos.x, z: stage.pos.z } : this.world.randomOpenPos(this.focusPos, 5, 40);
     ch.pos.set(p.x, 0, p.z);
     if (stage) ch.yaw = stage.yaw;
@@ -678,6 +678,7 @@ export class Game {
     this.ui.setHP(1);
     this.controls.setEnabled(true);
     this.ui.announce(power.name.toUpperCase(), { dur: 1800, icon: power.id });
+    this.atmos.impactFrame(power.color);          // the studio gives way to the street in a flash
     this.fx.ring(p.x, p.z, { color: power.color, maxR: 6, dur: 0.7, burst: true });
     this.fx.emit(p.x, 1, p.z, { count: 18, shape: 'spark', color: power.color, color2: deep(power.color), speed: 7, life: 0.8, size: 1.4, spin: 5 });
     this.poof(p.x, 0.5, p.z, FXC.white, power.color, 8);
@@ -1878,8 +1879,10 @@ export class Game {
     // stream the world around the action
     this.world.update(this.focusPos, dt);
 
-    for (const b of [...this.bots]) this.updateBot(b, dt);
-    for (let i = this.pendingRespawns.length - 1; i >= 0; i--) {
+    // (the lobby is a studio: the city and everyone in it are put away and wait)
+    const lobby = this.state === 'menu';
+    if (!lobby) for (const b of [...this.bots]) this.updateBot(b, dt);
+    for (let i = this.pendingRespawns.length - 1; i >= 0 && !lobby; i--) {
       this.pendingRespawns[i] -= dt;
       if (this.pendingRespawns[i] <= 0) {
         this.pendingRespawns.splice(i, 1);
@@ -1891,7 +1894,7 @@ export class Game {
       b.score += rand(0.5, 4);
     }
 
-    this.collectibles.update(dt, this.time);
+    if (!lobby) this.collectibles.update(dt, this.time);
     this.updateProjectiles(dt);
     this.updateThrown(dt);
     this.processHits();

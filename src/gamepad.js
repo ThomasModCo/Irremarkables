@@ -10,7 +10,10 @@
 //   Triangle / Y             switch power
 //   L2 / LT (hold), R3       snap the camera behind your hero
 // In menus: D-pad or left stick moves the highlight, Cross / A chooses,
-// Circle / B backs out, L1 / R1 change the bet, Options / Menu drops in.
+// Circle / B backs out. On the main menu the D-pad's left / right and the
+// right stick flip through the heroes (hold to keep flipping), L1 / R1 change
+// the stake, and Options / Menu, or Cross / A on DROP IN where the highlight
+// starts, drops in.
 
 const B = {
   SOUTH: 0, EAST: 1, WEST: 2, NORTH: 3, L1: 4, R1: 5, L2: 6, R2: 7,
@@ -125,7 +128,7 @@ export class GamepadInput {
     } else if (mode === 'nav') {
       // a power hold that ends while a menu is open must still be released
       if ((released(B.R2) || released(B.SOUTH)) && !(down[B.R2] || down[B.SOUTH])) actions.powerUp?.();
-      this.navigate(dt, down, pressed, lx, ly, actions);
+      this.navigate(dt, down, pressed, lx, ly, actions, rx);
     }
 
     this.prev = down;
@@ -144,7 +147,7 @@ export class GamepadInput {
 
   candidates(screen) {
     const sel = {
-      menu: '#power-grid .pg-cell, #bet-options .bet-chip, #play-btn, #sound-btn',
+      menu: '#hero-prev, #hero-next, #bet-options .bet-chip:not(.off), #play-btn, #sound-btn',
       switch: '#switch-grid .switch-cell:not(.disabled), #switch-cancel',
       results: '#results-btn',
     }[screen];
@@ -156,13 +159,13 @@ export class GamepadInput {
   }
 
   defaultFocus(screen, list) {
-    const pick = { menu: '.pg-cell.on', switch: '.switch-cell:not(.disabled)', results: '#results-btn' }[screen];
+    const pick = { menu: '#play-btn', switch: '.switch-cell:not(.disabled)', results: '#results-btn' }[screen];
     const el = pick && document.querySelector(pick);
     const i = el ? list.indexOf(el) : -1;
     return i >= 0 ? i : 0;
   }
 
-  navigate(dt, down, pressed, lx, ly, actions) {
+  navigate(dt, down, pressed, lx, ly, actions, rx = 0) {
     const screen = this.screen();
     const list = screen ? this.candidates(screen) : [];
     if (!list.length) { this.clearFocus(); return; }
@@ -172,11 +175,19 @@ export class GamepadInput {
     }
 
     // direction from the D-pad or a firm push on the left stick, with key-repeat
+    // the main menu: D-pad left / right and the right stick flip through the
+    // heroes directly; held, they keep flipping
+    const heroes = screen === 'menu';
+    if (heroes) {
+      const flip = down[B.LEFT] || rx < -0.55 ? -1 : down[B.RIGHT] || rx > 0.55 ? 1 : 0;
+      if (flip !== this.flipHeld) { this.flipHeld = flip; this.flipTimer = 0.34; if (flip) this.flipHero(flip); }
+      else if (flip) { this.flipTimer -= dt; if (this.flipTimer <= 0) { this.flipTimer = 0.2; this.flipHero(flip); } }
+    } else this.flipHeld = 0;
     let dir = null;
     if (down[B.UP] || ly < -0.6) dir = 'up';
     else if (down[B.DOWN] || ly > 0.6) dir = 'down';
-    else if (down[B.LEFT] || lx < -0.6) dir = 'left';
-    else if (down[B.RIGHT] || lx > 0.6) dir = 'right';
+    else if ((down[B.LEFT] && !heroes) || lx < -0.6) dir = 'left';
+    else if ((down[B.RIGHT] && !heroes) || lx > 0.6) dir = 'right';
     if (dir !== this.navHeld) { this.navHeld = dir; this.navTimer = NAV_DELAY; if (dir) this.move(list, dir); }
     else if (dir) { this.navTimer -= dt; if (this.navTimer <= 0) { this.navTimer = NAV_REPEAT; this.move(list, dir); } }
 
@@ -215,8 +226,10 @@ export class GamepadInput {
     if (best >= 0) this.focusIdx = best;
   }
 
+  flipHero(d) { document.getElementById(d < 0 ? 'hero-prev' : 'hero-next')?.click(); }
+
   stepBet(d) {
-    const chips = this.candidates('menu').filter((el) => el.classList.contains('bet-chip'));
+    const chips = [...document.querySelectorAll('#bet-options .bet-chip:not(.off)')];
     if (!chips.length) return;
     const cur = chips.findIndex((el) => el.classList.contains('on'));
     chips[Math.max(0, Math.min(chips.length - 1, cur + d))]?.click();

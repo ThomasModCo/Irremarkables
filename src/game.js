@@ -22,6 +22,7 @@ import { PILL_COLORS, POTION_COLORS } from './collectibles.js';
 import { combatMethods } from './combat.js';
 import { superMethods, SUPERS } from './supers.js';
 import { propMethods } from './props.js';
+import { menuMethods } from './menu.js';
 
 const now = () => performance.now() / 1000;
 const TK_COLOR = 0xc07bff;
@@ -96,7 +97,7 @@ export class Game {
     toonLights(this.world, this.renderer);
     // streamed hero models: swap anyone already wearing that look
     onAuthoredHero((suit) => {
-      const all = [this.player?.ch, ...this.bots.map((b) => b.ch)].filter(Boolean);
+      const all = [this.player?.ch, this.show?.ch, ...this.bots.map((b) => b.ch)].filter(Boolean);
       for (const ch of all) if (ch.arch && ch.arch.suit === suit && ch.alive !== false) ch.refreshLook();
     });
     setCharacterWorld(this.world);
@@ -153,10 +154,12 @@ export class Game {
     this._v2 = new THREE.Vector3();
 
     this.initProps();
+    this.initMenu();
     this.collectibles.respawnAll();
     for (let i = 0; i < CONFIG.BOT_COUNT; i++) this.spawnBot({ initial: true });
 
     this.ui.onPlay = (power, bet) => this.startRound(power, bet);
+    this.ui.onPowerChange = (power, dir) => this.setMenuPower(power, dir);
     this.ui.onResultsDone = () => this.backToMenu();
     this.ui.onSwitchOpen = () => this.openSwitch();
     this.ui.onSwitchPick = (p) => this.doSwitch(p);
@@ -170,6 +173,7 @@ export class Game {
     this.controls.pad.onActiveChange = (on) => this.ui.setPadMode(on, this.controls.pad.labels);
 
     this.ui.showMenu();
+    this.enterMenu();
     window.addEventListener('pointerdown', () => SFX.unlock(), { once: true });
   }
 
@@ -222,6 +226,7 @@ export class Game {
 
   get focusPos() {
     if (this.player && (this.state === 'playing' || this.state === 'dying')) return this.player.ch.pos;
+    if (this.state === 'menu' && this.show?.ready) return this.show.pos;
     if (this.attractBot?.ch.alive) return this.attractBot.ch.pos;
     return this.world.focus;
   }
@@ -640,8 +645,12 @@ export class Game {
 
     if (this.player) this.player.ch.dispose();
     const ch = new Character(this.scene, { name: 'YOU', isPlayer: true, power });
-    const p = this.world.randomOpenPos(this.focusPos, 5, 40);
+    // the hero from the lobby, on the mark they were standing on
+    const stage = this.show.ready ? this.show : null;
+    const p = stage ? { x: stage.pos.x, z: stage.pos.z } : this.world.randomOpenPos(this.focusPos, 5, 40);
     ch.pos.set(p.x, 0, p.z);
+    if (stage) ch.yaw = stage.yaw;
+    this.leaveMenu();
     this.player = {
       ch, powerMain: power, secondPower: null,
       switchesLeft: CONFIG.SWITCHES_PER_GAME,
@@ -1523,6 +1532,7 @@ export class Game {
     this.attractBot = null;
     this.attractTimer = 0;
     this.ui.showMenu();
+    this.enterMenu();
   }
 
   // Height a flyer needs to clear whatever is under it and just ahead of it
@@ -1934,7 +1944,9 @@ export class Game {
         if (P.tk) buffs.push({ icon: 'telekinesis', label: 'hold' });
         this.ui.setBuffs(buffs);
       }
-    } else if (this.state === 'menu' || this.state === 'results') {
+    } else if (this.state === 'menu') {
+      this.updateMenu(dt);
+    } else if (this.state === 'results') {
       this.updateCameraMenu(dt);
     } else if (this.state === 'dying') {
       this.updateCameraDeath(rawDt);
@@ -1974,4 +1986,4 @@ export class Game {
 }
 
 // the larger systems live in their own files and are methods of Game
-Object.assign(Game.prototype, combatMethods, superMethods, propMethods);
+Object.assign(Game.prototype, combatMethods, superMethods, propMethods, menuMethods);

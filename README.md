@@ -4,6 +4,16 @@ A third-person, open-world, **simulated-multiplayer** superhero betting game, pl
 
 Pick a superpower, place your bet, and drop into a continuous lobby battle royale (think agar.io / slither.io, but 3D and third-person). Grow your total by eliminating other "players" and hoovering up idle tokens — and try to stay alive while the lobby hunts each other around you.
 
+## The lobby
+
+`src/menu.js`. The main menu is the hero you are about to play, standing on a street of the live city, on film.
+
+- **The hero** idles, and every few seconds shows what they do: the flyer lifts off and hovers, the speedster runs two laps in a blur, the pyro pours flame, the telekinetic floats something off the street, the teleporter blinks away and back, x-ray turns the city see-through, the shapeshifter folds into the Road Rage car and back, the duplicator is suddenly three. Between those: a fist pump, a bit of shadow-boxing.
+- **The camera** cuts between slow cinematic moves (a low hero angle, a portrait, an orbit, over the shoulder at the city, a crane, a tilt up from the boots), shuffled, alternating tight and wide, and checked against walls and trees so the lens is never inside one. A power that needs room cuts to a shot that shows it.
+- **Changing hero** (the arrows on screen, ← / →, a swipe, the roster strip, D-pad or right stick) swaps them in a burst of their colour, rising out of a landing, with a quick push-in. It never blocks, so you can flip through as fast as you press. Rare heroes outside the current rotation can be looked at but not played.
+- **The page** only frames the scene: who they are on the left (name, a caption, their power and their finisher), the stake tiles and DROP IN on the right (under the thumb on a phone). The accent colour follows the hero; the stake and the button stay yellow so the money is always in the same place.
+- **DROP IN** starts the round on that hero, on the mark they were standing on, and the lens glides down onto their shoulder. It is a deliberate press, never "click anywhere": it places a real stake. Enter or Space on a keyboard; on a controller the highlight starts on it, so ✕ / A (or Options / Menu) drops in.
+
 ## How the game works
 
 - **Simulated multiplayer** — the lobby is filled with named bots that roam, fight, fly, blink, and kill each other. A live leaderboard and kill feed keep the lobby feeling occupied. When a "player" dies, another one joins.
@@ -71,7 +81,7 @@ All of these payouts go through the round director like kills and tokens do, so 
 | **Desktop** | W / S | A / D | M | Space (hold for telekinesis) | F (or E, N) | Tab | mouse drag |
 | **Controller** | left stick (tilt to walk, push to run) | right stick | □ / X or R1 / RB | R2 / RT or ✕ / A (hold for telekinesis) | ○ / B or L1 / LB | △ / Y | right stick; L2 / LT or R3 snaps it behind you |
 
-Any PlayStation or Xbox controller works over USB or Bluetooth in a current browser; press a button once so the browser notices it. Button names in the hints switch to match the controller. In the menus, use the D-pad or left stick to move, ✕ / A to choose, ○ / B to go back, L1 / R1 (LB / RB) to change the bet and Options / Menu to drop in. Hits, landings and damage rumble the controller where the browser supports it.
+Any PlayStation or Xbox controller works over USB or Bluetooth in a current browser; press a button once so the browser notices it. Button names in the hints switch to match the controller. On the main menu the D-pad (left / right) or the right stick flips through the heroes, L1 / R1 (LB / RB) change the stake, the left stick moves the highlight (it starts on DROP IN), ✕ / A presses it and Options / Menu drops in from anywhere. On a keyboard: ← / → hero, ↑ / ↓ stake, Enter or Space to drop in. In the other menus, the D-pad or left stick moves, ✕ / A chooses and ○ / B goes back. Hits, landings and damage rumble the controller where the browser supports it.
 
 Telekinesis is a channelled power: hold the power input to seize the nearest enemy or liftable prop (cars, benches, bins, hydrants), reel it in, and hurl it the way your hero is facing (steer while holding to aim). Release early and it drops on the spot.
 

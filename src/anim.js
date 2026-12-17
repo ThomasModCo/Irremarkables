@@ -86,12 +86,13 @@ export class Animator {
 
   // ---- overrides (full body, one-shot) ----
   // cancelAt: clip time (s) after which moving may cut the rest of the move short
-  startOverride(name, { mode, timeScale = 1, end = 1, loop = false, fade = FADE, cancelAt = Infinity } = {}) {
+  startOverride(name, { mode, timeScale = 1, end = 1, loop = false, fade = FADE, cancelAt = Infinity, at = 0 } = {}) {
     let a = this.action(name);
     if (!a) return null;
     if (this.over && this.over.action === a) a = this.action(name, true);   // the same move again: blend into a second copy of it
     if (this.over) this.over.action.fadeOut(fade);
     a.reset();
+    if (at) a.time = at;                                                    // join the clip part-way through
     a.setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce, loop ? Infinity : 1);
     a.clampWhenFinished = true;
     a.enabled = true;
@@ -102,7 +103,8 @@ export class Animator {
     if (this.base) this.base.fadeOut(fade);
     const dur = ANIM.duration[name];
     const rx = ANIM.rootXZ[name];
-    this.over = { action: a, name, mode, end: end * dur, rootPrev: [rx[0], rx[1]], loop, cancelAt };
+    const f0 = at ? Math.min(rx.length / 2 - 1, Math.round(at * ANIM.fps)) : 0;
+    this.over = { action: a, name, mode, end: end * dur, rootPrev: [rx[f0 * 2], rx[f0 * 2 + 1]], loop, cancelAt };
     return { duration: (end * dur) / timeScale, rawDuration: dur, timeScale };
   }
 
@@ -178,6 +180,8 @@ export class Animator {
   stopCast() { if (this.over && this.over.mode === 'cast') this.endOverride(); }
 
   landing() { this.startOverride('superhero_landing', { mode: 'landing', timeScale: 1.2, end: 0.98, cancelAt: 0.98 * ANIM.duration.superhero_landing * 0.7 }); }
+  // up out of the three-point landing pose (the menu's hero reveal)
+  rise() { if (ANIM.clips.superhero_landing) this.startOverride('superhero_landing', { mode: 'emote', timeScale: 1.25, end: 0.98, cancelAt: 0, at: 0.52, fade: 0.01 }); }
   emote() { if (!this.busy) this.startOverride('fist_pump', { mode: 'emote', timeScale: 1, end: 0.6, cancelAt: 0 }); }
 
   // How far a full-body move lets the hero travel by steering. null when only

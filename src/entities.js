@@ -303,6 +303,7 @@ export class Character {
   setHeld(on) { if (on) this.anim.startHeld(); else this.anim.endHeld(); }
   landing() { this.anim.landing(); }
   emote() { this.anim.emote(); }
+  rise() { this.anim.rise(); }
   die(kind) { this.anim.die(kind); this.aura.visible = false; }
 
   // ---------- per-frame ----------
@@ -327,7 +328,7 @@ export class Character {
     const flying = this.flying;   // set by the game: real flight only, not lifted / thrown / falling
     // through the first couple of metres of a take-off or the last of a landing the
     // animator floats the body in a crucifix instead of a planted ground stance
-    const float = flying && this.altitude < 2.6;
+    const float = flying && this.altitude < 2.6 && !this.noFloat;
     this.rootMoved = false;
     if (!this.frozen) {
       // ease the speed the animator sees, so starts and stops blend through a

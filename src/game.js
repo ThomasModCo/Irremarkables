@@ -510,7 +510,9 @@ export class Game {
     }
   }
 
-  killBot(b, { byPlayer = false, byBot = null, cause = 'attack', silent = false } = {}) {
+  // tint: the colour of a 'slam' (telekinetic purple unless something else did it)
+  // noCam: no kill-cam for this one (the move it's part of has its own shot)
+  killBot(b, { byPlayer = false, byBot = null, cause = 'attack', silent = false, tint = null, noCam = false } = {}) {
     if (!b.ch.alive) return;
     b.ch.alive = false;
 
@@ -531,8 +533,8 @@ export class Game {
         this.fx.emit(px, py + 0.4, pz, { count: 6, shape: 'puff', color: FXC.smoke, color2: FXC.smokeDark, speed: 2, life: 1.0, size: 1.8, gravity: 2.5, drag: 2, grow: 2.2 });
       } else if (cause === 'slam') {
         this.fx.emit(px, 0.4, pz, { count: 12, shape: 'puff', color: FXC.dust, color2: FXC.dustDeep, speed: 6, life: 0.7, size: 2.0, gravity: 0, drag: 3.5, spread: 1.3 });
-        this.fx.emit(px, py, pz, { count: 10, shape: 'spark', color: FXC.tk, color2: FXC.tkDeep, speed: 8, life: 0.5, size: 1.3 });
-        this.fx.burst(px, py, pz, { color: FXC.tk, size: 2.4 });
+        this.fx.emit(px, py, pz, { count: 10, shape: 'spark', color: tint ?? FXC.tk, color2: tint != null ? deep(tint) : FXC.tkDeep, speed: 8, life: 0.5, size: 1.3 });
+        this.fx.burst(px, py, pz, { color: tint ?? FXC.tk, size: 2.4 });
         this.sfxAt('slam', px, pz, byPlayer);
       } else {
         this.fx.emit(px, py, pz, { count: 14, shape: 'spark', color: col, color2: deep(col), speed: 8, life: 0.55, size: 1.4, spin: 6 });
@@ -540,7 +542,7 @@ export class Game {
         this.fx.burst(px, py, pz, { color: col, size: 2.0 });
       }
       this.fx.ring(px, pz, { color: col, maxR: 3, dur: 0.4 });
-      this.vfx.kill(px, py, pz, col, cause, byPlayer);
+      this.vfx.kill(px, py, pz, col, cause, byPlayer, tint);
       this.sfxAt('kill', px, pz, byPlayer);
       const word = cause === 'fire' ? 'fire' : cause === 'shatter' ? 'shatter' : cause === 'slam' ? 'slam' : cause === 'squish' ? 'squish' : 'kill';
       this.bam(px, py + 0.4, pz, word, byPlayer ? 1 : 0.8);
@@ -552,7 +554,7 @@ export class Game {
       const gain = this.director.earn(bounty, 'kill');
       this.player.kills++;
       this.atmos.flash(px, py + 0.4, pz, b.power.color, 10, 0.35, 12);
-      if (!silent && cause !== 'fire' && b.ch.pos.distanceTo(this.player.ch.pos) < 12 && this.state === 'playing') {
+      if (!silent && !noCam && cause !== 'fire' && b.ch.pos.distanceTo(this.player.ch.pos) < 12 && this.state === 'playing') {
         if (this.cam.kill(b.ch)) this.hitstop(0.22, 0.09);
         this.atmos.kickFringe(0.025);
       }
@@ -678,7 +680,7 @@ export class Game {
 
   playerHidden() {
     if (!this.player) return false;
-    return this.player.invisUntil > now() || !!this.player.ch.propMesh;
+    return this.player.invisUntil > now() || (!!this.player.ch.propMesh && this.player.super?.id !== 'shapeshift');   // (nobody mistakes a car doing sixty for scenery)
   }
 
   setPlayerPower(power) {
@@ -1258,7 +1260,7 @@ export class Game {
     this.fx.emit(P.ch.pos.x, 1.4 + P.ch.altitude, P.ch.pos.z, { count: 6, shape: 'spark', color: FXC.hurt, color2: FXC.hurtDeep, speed: 4, life: 0.4, size: 1.2 });
     this.fx.burst(P.ch.pos.x, 1.4 + P.ch.altitude, P.ch.pos.z, { color: FXC.hurt, size: 1.4 });
     this.vfx.hurt(P.ch.pos.x, 1.4 + P.ch.altitude, P.ch.pos.z);
-    if (P.ch.propMesh) this.revealDisguise();   // a bin that says "oof" is no longer a bin
+    if (P.ch.propMesh && !P.super) this.revealDisguise();   // a bin that says "oof" is no longer a bin
     if (P.ch.hp > 0) this.bam(P.ch.pos.x, 1.6 + P.ch.altitude, P.ch.pos.z, 'hurt');
 
     if (P.ch.hp <= 0) {
@@ -1568,9 +1570,12 @@ export class Game {
     // where the player is steering (not while backpedalling, which faces ahead)
     const backpedal = !input.free && input.moveZ < -0.2 && Math.abs(input.moveX) < 0.5;
     P.moveDir = wants && !backpedal ? Math.atan2(mx, mz) : null;
+    // the raw stick, for anything that drives itself (the Road Rage car)
+    const st = P.steer || (P.steer = {});
+    st.x = mx; st.z = mz; st.on = wants; st.back = backpedal;
 
     // a disguised prop that moves is just a hero again
-    if (ch.propMesh && moving) this.revealDisguise();
+    if (ch.propMesh && moving && !P.super) this.revealDisguise();
 
     ch.vel.set(mx * spd * P.moveK, 0, mz * spd * P.moveK);
     ch.pos.x += ch.vel.x * dt;
@@ -1924,7 +1929,8 @@ export class Game {
         if (P.enlargeUntil > t) buffs.push({ buff: 'enlarge', label: Math.ceil(P.enlargeUntil - t) + 's' });
         if (P.fireballArmed) buffs.push({ buff: 'fireball', label: 'armed' });
         if (P.invisUntil > t) buffs.push({ icon: 'invisibility', label: Math.ceil(P.invisUntil - t) + 's' });
-        if (P.ch.propMesh) buffs.push({ icon: 'shapeshift', label: 'hidden' });
+        if (P.super?.id === 'shapeshift') buffs.push({ icon: 'shapeshift', label: 'driving' });
+        else if (P.ch.propMesh) buffs.push({ icon: 'shapeshift', label: 'hidden' });
         if (P.tk) buffs.push({ icon: 'telekinesis', label: 'hold' });
         this.ui.setBuffs(buffs);
       }

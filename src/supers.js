@@ -12,7 +12,7 @@
 //   teleport      Rift            a tear in space drags enemies in and implodes
 //   x-ray         Gamma Gaze      a sweeping eye beam
 //   invisibility  Phantom Strike  vanish and cut down the nearest few, unseen
-//   shapeshift    Titan           tower over the street for a few seconds
+//   shapeshift    Road Rage       become a car and drive it: six seconds of running people down
 //
 // These are methods of Game (installed onto its prototype by game.js).
 import * as THREE from 'three';
@@ -31,18 +31,31 @@ export const SUPERS = {
   cryo: { name: 'Glacier', cooldown: 16 },
   teleport: { name: 'Rift', cooldown: 18 },
   xray: { name: 'Gamma Gaze', cooldown: 15 },
-  shapeshift: { name: 'Titan', cooldown: 24 },
+  shapeshift: { name: 'Road Rage', cooldown: 24 },
   duplication: { name: 'The Mob', cooldown: 22 },
 };
 
+// Road Rage: how the car handles
+const CAR = {
+  in: 0.5, drive: 6, out: 0.45,       // seconds: morph in, at the wheel, morph back
+  top: 24, accel: 36, brake: 46, reverse: 7,
+  turn: 3.5,                          // rad/s at speed
+  grip: 5.5,                          // how fast the slide follows the nose (lower = more drift)
+  radius: 1.15,                       // for walls
+};
+
 const now = () => performance.now() / 1000;
+const wrapA = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const ease = (x) => 1 - Math.pow(1 - clamp(x, 0, 1), 3);
+const smooth = (x) => { const k = clamp(x, 0, 1); return k * k * (3 - 2 * k); };
 const near = (a, b, lim) => Math.abs(a.altitude - b.altitude) < lim;
 
 export const superMethods = {
   superDown() {
     if (this.state !== 'playing' || !this.player?.ch.alive) return;
     const P = this.player, ch = P.ch, t = now();
+    // already driving: the button again climbs back out
+    if (P.super?.id === 'shapeshift') { if (P.super.t > CAR.in) P.super.t = Math.max(P.super.t, CAR.in + CAR.drive); return; }
     if (P.super || P.meteor || P.tk) return;
     const id = P.powerMain.id, def = SUPERS[id];
     if ((P.cds['super:' + id] || 0) > t) return;
@@ -58,7 +71,7 @@ export const superMethods = {
     }
   },
 
-  superKill(b, cause) { if (b.ch.alive) this.killBot(b, { byPlayer: true, cause }); },
+  superKill(b, cause, tint = null, noCam = false) { if (b.ch.alive) this.killBot(b, { byPlayer: true, cause, tint, noCam }); },
 
   // a wide, raised shot for area finishers
   superCrane(hold, dist = 10.5, elev = 0.75) {
@@ -166,7 +179,7 @@ export const superMethods = {
         S.done.add(b);
         this.energy.halo(b.ch.pos.x, 1.3 + b.ch.altitude, b.ch.pos.z, { color: FXC.speed, size: 5, dur: 0.3, hdr: 2.2 });
         this.knock(b, uz * (Math.random() < 0.5 ? 1 : -1) * 0.6 + ux, -ux * 0.4 + uz, 9);
-        this.superKill(b, 'slam');
+        this.superKill(b, 'slam', FXC.speed);
       }
     }
     this.hitProps?.(ch.pos.x, ch.pos.z, 2.2, 999, 'dash');
@@ -445,7 +458,7 @@ export const superMethods = {
     if (S.t < S.dur) return false;
     // it snaps shut
     for (const b of [...this.bots]) {
-      if (b.ch.alive && !b.held && Math.hypot(b.ch.pos.x - S.cx, b.ch.pos.z - S.cz) < 3.6 && Math.abs(b.ch.altitude - S.alt) < 5) this.superKill(b, 'slam');
+      if (b.ch.alive && !b.held && Math.hypot(b.ch.pos.x - S.cx, b.ch.pos.z - S.cz) < 3.6 && Math.abs(b.ch.altitude - S.alt) < 5) this.superKill(b, 'slam', FXC.tele);
     }
     this.hitProps?.(S.cx, S.cz, 5.5, 999, 'rift');
     const gy = this.world.groundHeightAt(S.cx, S.cz);
@@ -552,29 +565,248 @@ export const superMethods = {
     return S.i >= S.targets.length;
   },
 
-  // ---------------- Titan ----------------
+  // ---------------- Road Rage ----------------
+  // The shapeshifter becomes a car and drives it. Steering is the usual stick
+  // or keys: the nose swings toward where you point and the body follows a
+  // beat later, so it drifts through corners. Anyone the bumper meets at speed
+  // goes over the hood; street props and walls take the rest.
   super_shapeshift(P, ch, t) {
-    const x = ch.pos.x, z = ch.pos.z, e = this.energy;
-    P.enlargeUntil = t + 7;
-    ch.scaleTarget = 2.6;
-    P.invulnUntil = Math.max(P.invulnUntil, t + 0.8);
-    SFX.grow(); SFX.morph();
-    this.vfx.enlarge(x, z);
-    e.dome(x, this.world.groundHeightAt(x, z), z, { color: FXC.pink, radius: 6, dur: 0.5 });
-    e.impactLines(0.7, { color: 0xffd6f0, ink: 0.4 });
-    this.fx.ring(x, z, { color: FXC.pink, maxR: 6, dur: 0.5, burst: true });
-    this.dustRing(x, z, FXC.dust, FXC.dustDeep, 16, 9);
-    this.fx.addShake(0.8);
-    // the growth itself throws back everyone standing close
-    for (const b of [...this.bots]) {
-      if (!b.ch.alive || b.held || !near(b.ch, ch, 3)) continue;
-      const dx = b.ch.pos.x - x, dz = b.ch.pos.z - z, d = Math.hypot(dx, dz);
-      if (d < 2.8) this.superKill(b, 'squish');
-      else if (d < 6) { this.knock(b, dx / d, dz / d, 11); b.ch.hitReaction(true); }
-    }
-    this.hitProps?.(x, z, 4, 999, 'stomp');
-    this.superCrane(0.9, 12, 0.45);
+    const x = ch.pos.x, z = ch.pos.z, y = ch.altitude + 1.1, e = this.energy;
+    // the car wears the hero's colours
+    const mesh = this.world.makePropMesh('car', ch.palette?.primary?.getHex?.());
+    ch.disguiseAsProp(mesh);
+    mesh.rotation.set(0, 0, 0);
+    const yaw = P.moveDir ?? ch.yaw;
+    P.super = { id: 'shapeshift', t: 0, plant: true, mesh, yaw, yaw0: ch.yaw, speed: 0, vx: 0, vz: 0, phase: 'in', hop: 0, roll: 0, pitch: 0, crashT: 0, smokeT: 0, hit: new Map(), kills: 0 };
+    this.carMorph(ch, mesh, 0);
+    P.flying = false;
+    P.invulnUntil = Math.max(P.invulnUntil, t + CAR.in + 0.5);
+    ch.cast('shapeshift', false, { free: true });
+    SFX.morph(); SFX.engineStart();
+    e.dome(x, y, z, { color: FXC.pink, radius: 4.2, dur: CAR.in, implode: true });
+    e.halo(x, y, z, { color: FXC.pink, size: 4, dur: CAR.in, hdr: 1.4, grow: 0.5 });
+    this.fx.ring(x, z, { color: FXC.pink, maxR: 4, dur: 0.35 });
+    // a chase shot for as long as you're at the wheel
+    const S = P.super;
+    this.cam.play('super', {
+      in: 0.4, hold: 0.2, out: 1.0, keep: true, sustain: () => P.super === S,
+      shot: () => ({ dist: 8.4, elev: 0.1, fov: 62 + 12 * clamp(Math.abs(S.speed) / CAR.top, 0, 1), side: 0, focusH: 0.9, lead: 2.4 }),
+    });
     return true;
+  },
+
+  // k: 0 = the hero, 1 = the car. The body sinks and spreads as the car swells
+  // out of the same spot; they overlap for a few frames inside the flash.
+  carMorph(ch, mesh, k) {
+    const u = ch.unitScale;
+    const showBody = k < 0.7;
+    if (ch.body) { ch.body.visible = showBody; ch.body.scale.set(u * (1 + 0.55 * k), u * (1 - 0.85 * k), u * (1 + 0.55 * k)); }
+    if (ch.cape) ch.cape.visible = showBody;
+    const q = clamp((k - 0.12) / 0.88, 0, 1), back = 1 + 2.3 * Math.pow(q - 1, 3) + 1.3 * Math.pow(q - 1, 2);   // overshoots, then settles
+    mesh.visible = k > 0.12;
+    mesh.scale.setScalar(Math.max(0.02, back));
+    mesh.position.y = Math.sin(Math.PI * clamp(k, 0, 1)) * 0.5;
+  },
+
+  // put the hero back (used at the end of the drive, and if it's cut short)
+  carEnd(S, ch) {
+    SFX.engineStop();
+    if (ch.propMesh === S.mesh) ch.undisguise();
+    if (ch.body) ch.body.scale.setScalar(ch.unitScale);
+  },
+
+  tick_shapeshift(S, P, ch, dt) {
+    const done = this.carStep(S, P, ch, dt);
+    // (the hero's own update ran before this: put what's drawn where the car now is)
+    ch.group.position.set(ch.pos.x, ch.altitude + ch.groundY, ch.pos.z);
+    ch.group.rotation.y = ch.yaw;
+    return done;
+  },
+  carStep(S, P, ch, dt) {
+    const e = this.energy, mesh = S.mesh, sc = ch.curScale;
+    if (ch.propMesh !== mesh) { this.carEnd(S, ch); return true; }       // something else took the disguise away
+    ch.altitude = Math.max(0, ch.altitude - dt * 16);
+    const gy = ch.groundY + ch.altitude;
+
+    // ---- morphing in: a whirl of ribbons closes on the hero and a car is standing there
+    if (S.phase === 'in') {
+      const k = clamp(S.t / CAR.in, 0, 1);
+      this.carMorph(ch, mesh, smooth(k));
+      ch.yaw = S.yaw + Math.pow(1 - k, 2) * Math.PI * 2 + wrapA(S.yaw0 - S.yaw) * (1 - k);
+      ch.vel.set(0, 0, 0);
+      for (let i = 0; i < 2; i++) {
+        const a = S.t * 24 + i * Math.PI, r = 0.5 + 1.9 * (1 - k);
+        e.trail('car-m' + i, ch.pos.x + Math.sin(a) * r, gy + 0.3 + 1.9 * k, ch.pos.z + Math.cos(a) * r, { color: i ? 0xffffff : FXC.pink, width: 0.42, life: 0.3 });
+      }
+      if (Math.random() < dt * 40) this.fx.emit(ch.pos.x, gy + 1, ch.pos.z, { count: 1, shape: 'spark', color: FXC.pink, color2: FXC.pinkDeep, speed: 5, life: 0.4, size: 1.2, spin: 6 });
+      if (k < 1) return false;
+      S.phase = 'drive';
+      ch.yaw = S.yaw;
+      S.speed = 13; S.vx = Math.sin(S.yaw) * 13; S.vz = Math.cos(S.yaw) * 13;    // it lands rolling
+      this.carBurst(ch, gy, 1);
+      SFX.engineRev();
+      this.cam.kick({ fov: 7, dist: 0.5 });
+    }
+
+    // ---- morphing back
+    if (S.phase === 'out') {
+      const k = clamp((S.t - S.outAt) / CAR.out, 0, 1);
+      this.carMorph(ch, mesh, 1 - smooth(k));
+      ch.yaw = S.yaw + Math.pow(k, 2) * Math.PI * 2;
+      mesh.rotation.set(0, 0, 0);
+      const drag = Math.exp(-dt * 5);
+      S.vx *= drag; S.vz *= drag;
+      ch.pos.x += S.vx * dt; ch.pos.z += S.vz * dt;
+      this.world.resolve(ch.pos, CAR.radius * sc * (1 - 0.5 * k), ch.altitude);
+      ch.vel.set(S.vx, 0, S.vz);
+      for (let i = 0; i < 2; i++) {
+        const a = -S.t * 24 + i * Math.PI, r = 0.5 + 1.9 * k;
+        e.trail('car-m' + i, ch.pos.x + Math.sin(a) * r, gy + 2.2 - 1.9 * k, ch.pos.z + Math.cos(a) * r, { color: i ? 0xffffff : FXC.pink, width: 0.42, life: 0.3 });
+      }
+      if (k < 1) return false;
+      ch.yaw = S.yaw;
+      this.carEnd(S, ch);
+      ch.vel.set(0, 0, 0);
+      ch.cast('shapeshift', false, { free: true });
+      this.fx.emit(ch.pos.x, gy + 1.1, ch.pos.z, { count: 10, shape: 'spark', color: FXC.pink, color2: FXC.pinkDeep, speed: 6, life: 0.5, size: 1.2, spin: 7 });
+      e.halo(ch.pos.x, gy + 1.1, ch.pos.z, { color: FXC.pink, size: 5, dur: 0.3, hdr: 1.8 });
+      e.embers(ch.pos.x, gy + 1.1, ch.pos.z, { count: 16, color: FXC.pink, speed: 5, life: 1.2, size: 0.1, lift: 1.2 });
+      this.fx.ring(ch.pos.x, ch.pos.z, { color: FXC.pink, maxR: 4, dur: 0.4 });
+      return true;
+    }
+
+    // ---- at the wheel
+    if (ch.body) ch.body.visible = false;                                // (a power swap can rebuild the body)
+    if (ch.cape) ch.cape.visible = false;
+    const st = P.steer || { x: 0, z: 0, on: false, back: false };
+    const hx = Math.sin(S.yaw), hz = Math.cos(S.yaw);
+    let turn = 0, accel = 0;
+    if (st.back) {
+      // the brake, then reverse
+      S.speed = S.speed > 0 ? Math.max(0, S.speed - CAR.brake * dt) : Math.max(-CAR.reverse, S.speed - CAR.accel * 0.5 * dt);
+      accel = -1;
+    } else if (st.on) {
+      const diff = wrapA(Math.atan2(st.x, st.z) - S.yaw), ad = Math.abs(diff);
+      const bite = clamp(Math.abs(S.speed) / 7, 0.35, 1);              // a car that isn't rolling barely turns
+      turn = clamp(diff * 7, -1, 1) * (CAR.turn + (ad > 1.6 ? 2.2 : 0)) * bite;
+      const top = CAR.top * (1 - 0.32 * clamp(ad / 2.2, 0, 1));        // lift off a little through a hard corner
+      if (S.speed < top) { S.speed = Math.min(top, S.speed + CAR.accel * dt); accel = 1; } else S.speed = Math.max(top, S.speed - 22 * dt);
+    } else {
+      S.speed *= Math.exp(-dt * 1.1);                                   // coasting
+    }
+    S.yaw = wrapA(S.yaw + turn * dt);
+    ch.yaw = S.yaw;
+    const nx = Math.sin(S.yaw), nz = Math.cos(S.yaw);
+    // the body follows the nose a beat late: that's the drift
+    const g = Math.min(1, dt * CAR.grip * (st.back ? 1.6 : 1));
+    S.vx += (nx * S.speed - S.vx) * g; S.vz += (nz * S.speed - S.vz) * g;
+    const px = ch.pos.x, pz = ch.pos.z;
+    ch.pos.x += S.vx * dt; ch.pos.z += S.vz * dt;
+    const ux = ch.pos.x, uz = ch.pos.z;
+    this.world.resolve(ch.pos, CAR.radius * sc, ch.altitude);
+    S.crashT -= dt;
+    const ox = ch.pos.x - ux, oz = ch.pos.z - uz, od = Math.hypot(ox, oz);
+    if (od > 1e-4) {
+      // a wall: slide along it, or bounce off it if that was a real hit
+      const wx = ox / od, wz = oz / od, vn = S.vx * wx + S.vz * wz;
+      if (vn < 0) {
+        const hard = vn < -9;
+        S.vx -= vn * wx * (hard ? 1.45 : 1); S.vz -= vn * wz * (hard ? 1.45 : 1);
+        if (hard && S.crashT <= 0) {
+          S.crashT = 0.35; S.hop = 0.7;
+          const cx = ux - wx * CAR.radius * sc, cz = uz - wz * CAR.radius * sc;
+          this.fx.emit(cx, gy + 0.7, cz, { count: 12, shape: 'spark', color: FXC.white, color2: FXC.gold, speed: 9, life: 0.4, size: 1.2, gravity: -12 });
+          this.fx.burst(cx, gy + 0.8, cz, { color: FXC.white, size: 2.2, dur: 0.16 });
+          this.bam(cx, gy + 1.8, cz, 'slam', 0.9);
+          this.sfxAt('slam', cx, cz, true);
+          this.fx.addShake(0.45);
+          this.cam.impact(1.1);
+          S.vx *= 0.55; S.vz *= 0.55;
+        }
+        S.speed = clamp(S.vx * nx + S.vz * nz, -CAR.reverse, CAR.top);
+      }
+    }
+    ch.vel.set((ch.pos.x - px) / Math.max(dt, 1e-4), 0, (ch.pos.z - pz) / Math.max(dt, 1e-4));
+    const v = Math.hypot(S.vx, S.vz), slip = Math.abs(S.vx * nz - S.vz * nx);
+
+    // ---- whoever is in the way
+    for (const b of [...this.bots]) {
+      if (!b.ch.alive || b.held || b.ch.altitude > 2.2 + ch.altitude) continue;
+      const rx = b.ch.pos.x - ch.pos.x, rz = b.ch.pos.z - ch.pos.z;
+      const along = rx * nx + rz * nz, side = rx * nz - rz * nx;
+      const fwd = S.speed >= 0 ? 1 : -1;
+      if (along * fwd < -1.5 * sc || along * fwd > 2.7 * sc || Math.abs(side) > 1.45 * sc) continue;
+      if (v > 5.5) {
+        // over the hood
+        const sx = (side >= 0 ? nz : -nz) * 0.45 + S.vx / v, sz = (side >= 0 ? -nx : nx) * 0.45 + S.vz / v;
+        this.knock(b, sx, sz, 4 + v * 0.35);
+        b.ch.altitude = Math.max(b.ch.altitude, 0.7);
+        const bc = b.ch;
+        this.superKill(b, 'slam', FXC.pink, true);
+        const body = this.corpses[this.corpses.length - 1];
+        if (body && body.ch === bc) { body.vy = 6 + v * 0.22; body.landed = false; }
+        e.halo(bc.pos.x, gy + 1.1, bc.pos.z, { color: FXC.pink, size: 4.2, dur: 0.26, hdr: 2 });
+        e.impactLines(0.55, { color: 0xffd6f0, ink: 0.25, at: this.vfx.screen(bc.pos.x, gy + 1.1, bc.pos.z) });
+        S.hop = 1; S.kills++;
+        S.speed *= 0.94;
+        this.fx.addShake(0.4);
+        this.cam.impact(1.2);
+        this.hitPause(0.045);
+        this.sfxAt('slam', bc.pos.x, bc.pos.z, true);
+      } else if (!(S.hit.get(b) > this.time)) {
+        // nudged at a crawl: shoved aside, not flattened
+        S.hit.set(b, this.time + 0.4);
+        this.knock(b, side >= 0 ? nz : -nz, side >= 0 ? -nx : nx, 6);
+        b.ch.hitReaction(true);
+      }
+    }
+    if (v > 6) this.hitProps(ch.pos.x + nx * 1.4 * sc * (S.speed >= 0 ? 1 : -1), ch.pos.z + nz * 1.4 * sc * (S.speed >= 0 ? 1 : -1), 1.3 * sc, 999, 'dash');
+
+    // ---- the car's body language: lean out of the turn, squat under power, hop over what it hits
+    S.hop = Math.max(0, S.hop - dt * 3.2);
+    S.roll += (clamp(turn * v * 0.0105, -0.2, 0.2) - S.roll) * Math.min(1, dt * 7);
+    S.pitch += ((accel > 0 && v < CAR.top * 0.8 ? -0.055 : accel < 0 && S.speed > 1 ? 0.075 : 0) - S.pitch) * Math.min(1, dt * 6);
+    mesh.scale.setScalar(1);
+    mesh.rotation.set(S.pitch - Math.sin(S.hop * Math.PI) * 0.09, 0, S.roll);
+    mesh.position.y = Math.sin(S.hop * Math.PI) * 0.3 + Math.sin(this.time * 31) * 0.012 * clamp(v / 8, 0.3, 1);
+
+    // tail-light ribbons, headlights on the road ahead, smoke off the tyres when it slides
+    const k = clamp(v / CAR.top, 0, 1);
+    for (const sd of [-1, 1]) {
+      const tx = ch.pos.x - nx * 1.95 * sc + nz * 0.72 * sc * sd, tz = ch.pos.z - nz * 1.95 * sc - nx * 0.72 * sc * sd;
+      if (v > 3) e.trail(sd < 0 ? 'car-l' : 'car-r', tx, gy + 0.62 * sc, tz, { color: FXC.pink, width: 0.3, life: 0.16 + 0.3 * k });
+    }
+    this.atmos.flash(ch.pos.x + nx * 4, gy + 1.2, ch.pos.z + nz * 4, 0xfff0c8, 9 + 5 * k, 0.12, 13);
+    S.smokeT -= dt;
+    if (S.smokeT <= 0 && (slip > 3.2 || (accel > 0 && v < 9) || (accel < 0 && v > 4))) {
+      S.smokeT = 0.035;
+      const sd = Math.random() < 0.5 ? -1 : 1;
+      this.fx.emit(ch.pos.x - nx * 1.5 * sc + nz * 0.8 * sc * sd, gy + 0.25, ch.pos.z - nz * 1.5 * sc - nx * 0.8 * sc * sd, { count: 1, shape: 'puff', color: FXC.white, color2: FXC.dustDeep, speed: 1.4, life: 0.55, size: 1.5, gravity: 1.2, drag: 2.5, grow: 2 });
+      if (slip > 5 && Math.random() < 0.35) SFX.skid();
+    }
+    if (k > 0.55) e.speedLines(0.28 + 0.4 * (k - 0.55) / 0.45, 0xffe6f5);
+    SFX.engineSet(k, accel);
+
+    if (S.t < CAR.in + CAR.drive) return false;
+    // time's up: it folds back into the hero while still rolling
+    S.phase = 'out'; S.outAt = S.t;
+    this.carBurst(ch, gy, 0.7, false);                                // (no dust: the fold-back should be seen)
+    SFX.morph();
+    return false;
+  },
+
+  // the flash the two shapes swap inside
+  carBurst(ch, gy, k, dust = true) {
+    const x = ch.pos.x, z = ch.pos.z, e = this.energy;
+    e.dome(x, gy + 1, z, { color: FXC.pink, radius: 5 * k, dur: 0.4, hdr: 1.6 });
+    e.halo(x, gy + 1, z, { color: 0xffe6f5, size: 8 * k, dur: 0.3, hdr: 1.9 });
+    e.embers(x, gy + 1, z, { count: Math.round(34 * k), color: FXC.pink, speed: 8, life: 1.4, size: 0.11, lift: 1.4, spread: 1.2 });
+    e.impactLines(0.6 * k, { color: 0xffd6f0, ink: 0.3 });
+    this.fx.ring(x, z, { color: FXC.pink, maxR: 6 * k, dur: 0.45, burst: true });
+    this.fx.emit(x, gy + 1, z, { count: Math.round(12 * k), shape: 'spark', color: FXC.pink, color2: FXC.pinkDeep, speed: 8, life: 0.5, size: 1.3, spin: 7 });
+    if (dust) this.dustRing(x, z, FXC.dust, FXC.dustDeep, Math.round(14 * k), 8);
+    this.atmos.flash(x, gy + 1.6, z, FXC.pink, 26 * k, 0.5, 18);
+    this.fx.addShake(0.55 * k);
   },
 
   // ---------------- per frame ----------------
@@ -592,6 +824,7 @@ export const superMethods = {
     const P = this.player;
     if (!P) return;
     if (P.super?.id === 'telekinesis') this.dropMaelstrom(P.super);
+    if (P.super?.id === 'shapeshift') this.carEnd(P.super, P.ch);
     if (P.super) P.ch.stopCast();
     P.super = null;
     const m = P.meteor;

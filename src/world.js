@@ -1082,10 +1082,10 @@ export class World {
   }
 
   // Geometry for a standalone prop (liftables, and the shapeshifter's disguises).
-  propGeos(kind) {
+  propGeos(kind, paint = null) {
     const g = [];
     if (kind === 'car') {
-      const bodyColor = pick([0xc23a3a, 0x3a66c2, 0xd8d8dc, 0x2e2e34, 0x3aa66a, 0xd9a51f, 0x8446b8, 0xe8e4da]);
+      const bodyColor = paint ?? pick([0xc23a3a, 0x3a66c2, 0xd8d8dc, 0x2e2e34, 0x3aa66a, 0xd9a51f, 0x8446b8, 0xe8e4da]);
       const authored = makeAuthoredProp('car', bodyColor);
       if (authored) { g.authored = authored; return g; }
       this.carGeos(g, bodyColor);
@@ -1134,8 +1134,9 @@ export class World {
     return g;
   }
 
-  makePropMesh(kind) {
-    const geos = this.propGeos(kind);
+  // paint: body colour for a car (otherwise one is picked)
+  makePropMesh(kind, paint = null) {
+    const geos = this.propGeos(kind, paint);
     const mesh = geos.authored || new THREE.Mesh(mergeGeometries(geos, false), this.vcMat);
     mesh.castShadow = RUNTIME.shadows;
     return mesh;

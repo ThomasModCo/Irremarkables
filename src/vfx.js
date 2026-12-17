@@ -64,7 +64,7 @@ export class VFX {
     if (mine) this.e.impactLines(0.34 * k, { ink: 0.6, at: this.screen(x, y, z) });
   }
 
-  kill(x, y, z, color, cause, byPlayer) {
+  kill(x, y, z, color, cause, byPlayer, tint = null) {
     const e = this.e, gy = this.gy(x, z);
     if (cause === 'shatter') {
       e.halo(x, y, z, { color: FXC.ice, size: 5.5, dur: 0.36, hdr: 2 });
@@ -76,11 +76,12 @@ export class VFX {
       e.embers(x, y, z, { count: 10, color: 0xff9a3a, speed: 3.5, life: 1.7, lift: 2 });
       e.scar(x, gy, z, { kind: 'scorch', size: 2.8, dur: 7, heat: 2.2, color: 0xff7a20 });
     } else if (cause === 'slam') {
-      e.halo(x, y, z, { color: FXC.tk, size: 5, dur: 0.32, hdr: 1.8 });
-      e.dome(x, gy, z, { color: FXC.tk, radius: 3.8, dur: 0.36 });
-      e.scar(x, gy, z, { kind: 'crater', size: 4.8, dur: 7, heat: 2, color: FXC.tk });
-      e.embers(x, y, z, { count: 12, color: FXC.tk, speed: 5, life: 1.1, lift: 0.8 });
-      this.groundBolts(x, z, 3, 3, FXC.tk, 0.22);
+      const sc = tint ?? FXC.tk;                    // telekinetic purple unless something else did the slamming
+      e.halo(x, y, z, { color: sc, size: 5, dur: 0.32, hdr: 1.8 });
+      e.dome(x, gy, z, { color: sc, radius: 3.8, dur: 0.36 });
+      e.scar(x, gy, z, { kind: 'crater', size: 4.8, dur: 7, heat: 2, color: sc });
+      e.embers(x, y, z, { count: 12, color: sc, speed: 5, life: 1.1, lift: 0.8 });
+      this.groundBolts(x, z, 3, 3, sc, 0.22);
     } else if (cause === 'squish') {
       e.halo(x, 0.6 + gy, z, { color: 0xfff1c0, size: 3.2, dur: 0.22, hdr: 1.2 });
       e.scar(x, gy, z, { kind: 'crater', size: 3.4, dur: 6, heat: 0.01, color: 0x000000 });

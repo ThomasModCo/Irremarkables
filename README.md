@@ -28,7 +28,7 @@ Each power has two uses. The **power** button is the utility use (fly, sprint, v
 | Teleportation | Rift | tears a hole in space ahead of you that drags enemies in, then implodes |
 | X-Ray Vision | Gamma Gaze | a 1.5 s eye beam down your line of sight (turn to sweep it) |
 | Invisibility | Phantom Strike | vanish and cut down the nearest five, one after another, unseen |
-| Shapeshifting | Titan | grow to giant size for 7 s, crushing whoever stood next to you |
+| Shapeshifting | Road Rage | folds into a car in your hero's colours that you drive for 6 s with the usual stick or keys (it drifts through corners, bounces off walls, brakes and reverses on back). Anyone the bumper meets at speed goes over the hood; props in the way are flattened. Press the finisher again to climb out early |
 
 ## Hand-to-hand combat
 
@@ -53,7 +53,7 @@ Some finds need a particular power:
 | Burning wreck | a parked car on fire | put it out with ice (the freezing wave or Glacier) for a reward; break it instead and it explodes for half the usual coins |
 | Rooftop hoard | a ring of coins on a downtown roof, marked by a gold beacon | fly up to it |
 | Buried cache | invisible | turn on x-ray to see it, then walk over it |
-| Vault | a steel safe on the street | too tough for fists and flame: it takes a finisher that hits the ground it stands on (Ring of Fire, Lightning Dash, Glacier, Rift, Gamma Gaze, Titan, Sky Slam), a fireball, a superhero landing, thrown cars or a giant |
+| Vault | a steel safe on the street | too tough for fists and flame: it takes a finisher that hits the ground it stands on (Ring of Fire, Lightning Dash, Glacier, Rift, Gamma Gaze, the Road Rage car, Sky Slam), a fireball, a superhero landing, thrown cars or a giant |
 
 All of these payouts go through the round director like kills and tokens do, so they only pace the on-screen total toward the prize the server already fixed.
 

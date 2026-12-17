@@ -11,6 +11,7 @@ const VOL = {
   click: 1.5, coin: 1.4, punch: 0.6, kill: 0.55, hurt: 1.0, whoosh: 1.1, teleport: 1.3, flame: 0.7, freeze: 1.1,
   shatter: 0.8, tk: 0.55, slam: 0.75, invis: 1.4, xray: 1.3, morph: 1.2, dupe: 1.0, pickup: 1.1, potion: 1.0,
   fireball: 1.6, explosion: 1.0, landing: 0.95, grow: 0.8, nemesis: 0.8, death: 0.8, worldshift: 1.2, cashout: 0.8,
+  skid: 0.7, engineRev: 0.9,
 };
 
 class AudioEngine {
@@ -377,6 +378,55 @@ class AudioEngine {
     this.osc({ t, type: 'sawtooth', f: 110, f2: 220, dur: 1.3, a: 0.2, peak: 0.1, lp: 300, lp2: 2600, q: 4, send: 0.3 });
     this.bell(1760, t + 1.2, 0.08, 0.6, 1.5, 0.4);
   }
+  // ---- the Road Rage car: a cartoon engine that runs for as long as you drive
+  engineStart() {
+    this.engineStop();
+    if (!this.on) return;
+    const c = this.ctx, t = c.currentTime;
+    const g = c.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.11, t + 0.35);
+    const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 500; lp.Q.value = 2.5;
+    const a = c.createOscillator(); a.type = 'sawtooth'; a.frequency.value = 55;
+    const b = c.createOscillator(); b.type = 'square'; b.frequency.value = 27.5; b.detune.value = 9;
+    const bg = c.createGain(); bg.gain.value = 0.55;
+    // the lumpy idle: the volume flutters at the firing rate
+    const lfo = c.createOscillator(); lfo.type = 'sine'; lfo.frequency.value = 13;
+    const lg = c.createGain(); lg.gain.value = 0.035;
+    lfo.connect(lg).connect(g.gain);
+    a.connect(lp); b.connect(bg).connect(lp); lp.connect(g).connect(this.dry);
+    a.start(t); b.start(t); lfo.start(t);
+    this.engine = { g, lp, a, b, lfo };
+  }
+  // rpm 0..1; load > 0 on the throttle, < 0 on the brake
+  engineSet(rpm, load = 0) {
+    const e = this.engine; if (!e) return;
+    if (!this.on) { this.engineStop(); return; }
+    const t = this.ctx.currentTime, f = 52 + 118 * rpm + (load > 0 ? 9 : 0);
+    e.a.frequency.setTargetAtTime(f, t, 0.07);
+    e.b.frequency.setTargetAtTime(f / 2, t, 0.07);
+    e.lfo.frequency.setTargetAtTime(11 + 22 * rpm, t, 0.1);
+    e.lp.frequency.setTargetAtTime(420 + 1500 * rpm + (load > 0 ? 350 : 0), t, 0.08);
+    e.g.gain.setTargetAtTime(0.085 + 0.05 * rpm, t, 0.1);
+  }
+  engineStop() {
+    const e = this.engine; if (!e) return;
+    this.engine = null;
+    try {
+      const t = this.ctx.currentTime;
+      e.g.gain.cancelScheduledValues(t); e.g.gain.setTargetAtTime(0.0001, t, 0.06);
+      e.a.frequency.setTargetAtTime(40, t, 0.1);
+      for (const o of [e.a, e.b, e.lfo]) o.stop(t + 0.45);
+    } catch { /* context gone */ }
+  }
+  engineRev() {
+    if (!this.on) return; const t = this.t;
+    this.osc({ t, type: 'sawtooth', f: 70, f2: 240, dur: 0.5, a: 0.02, peak: 0.16, lp: 600, lp2: 2600, q: 2, send: 0.12 });
+    this.noise({ t, dur: 0.4, a: 0.02, peak: 0.12, type: 'bandpass', f: 500, f2: 1800, q: 1.2, send: 0.1 });
+  }
+  skid() {
+    if (!this.on || !this.gate('skid', 0.22)) return; const t = this.t;
+    this.noise({ t, dur: 0.3, a: 0.02, peak: 0.16, type: 'bandpass', f: rnd(1700, 2100), f2: rnd(1200, 1500), q: 9, send: 0.12 });
+  }
+
   cashout() {
     if (!this.on) return; const t = this.t;
     // ta-da fanfare

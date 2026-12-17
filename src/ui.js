@@ -212,6 +212,7 @@ export class UI {
     m.style.setProperty('--hc', hex(pw.color));
     m.style.setProperty('--hc-deep', hex(shade(pw.color, 0.42)));
     $('hero-idx').textContent = String(this.powerIndex + 1).padStart(2, '0');
+    $('hero-of').textContent = '/ ' + POWERS.length;
     $('hero-name').textContent = pw.name;
     $('power-desc').textContent = pw.desc;
     $('hero-rare').classList.toggle('hidden', !pw.rare || locked);

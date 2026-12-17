@@ -136,8 +136,8 @@ html, body {
 .m-bottom {
   position: absolute; left: max(22px, env(safe-area-inset-left)); right: max(22px, env(safe-area-inset-right));
   bottom: max(20px, env(safe-area-inset-bottom));
-  display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); grid-template-areas: 'hero roster deal';
-  align-items: end; gap: 18px; pointer-events: none;
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'hero deal' 'roster roster';
+  align-items: end; gap: 14px 18px; pointer-events: none;
 }
 .m-bottom > * { pointer-events: auto; }
 
@@ -187,10 +187,10 @@ html, body {
 @keyframes m-name-l { from { transform: rotate(-3deg) translateX(-46px) skewX(18deg); opacity: 0; } }
 @keyframes m-rise { from { transform: translateY(8px) rotate(-1deg); opacity: 0; } }
 
-/* ---- roster: all ten, one tap away ---- */
-.m-roster { grid-area: roster; display: flex; gap: 5px; align-items: flex-end; padding-bottom: 2px; }
+/* ---- roster: everyone, one tap away, in a strip along the bottom ---- */
+.m-roster { grid-area: roster; display: flex; flex-wrap: wrap; gap: 12px 5px; justify-content: center; align-items: flex-end; padding-bottom: 2px; }
 .pg-cell {
-  position: relative; width: 44px; height: 46px; padding: 0; cursor: pointer; flex: 0 1 44px;
+  position: relative; width: 44px; height: 46px; padding: 0; cursor: pointer; min-width: 0; flex: 0 0 44px;
   background: var(--tile); border: 2.5px solid var(--ink); box-shadow: 2px 2px 0 var(--ink);
   transform: skewX(var(--slant)); transition: transform 0.09s ease, background-color 0.12s ease;
   display: grid; place-items: center;
@@ -251,11 +251,6 @@ html, body {
 @media (min-width: 1880px) and (min-height: 1000px) { .m-top, .m-bottom, .m-arrow { zoom: 1.5; } }
 @media (min-width: 2500px) and (min-height: 1350px) { .m-top, .m-bottom, .m-arrow { zoom: 2; } }
 
-/* ---- narrower: the roster gets its own row ---- */
-@media (max-width: 1020px) {
-  .m-bottom { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'hero deal' 'roster roster'; gap: 14px 16px; }
-  .m-roster { justify-content: center; }
-}
 /* ---- short landscape (a phone on its side) ---- */
 @media (max-height: 520px) and (orientation: landscape) {
   .m-desc { display: none; }
@@ -263,8 +258,8 @@ html, body {
   .m-moves { margin-top: 8px; }
   .m-moves em { font-size: 14px; }
   .m-bottom { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'hero deal' 'roster deal'; gap: 8px 14px; bottom: max(10px, env(safe-area-inset-bottom)); }
-  .m-roster { justify-content: flex-start; }
-  .pg-cell { width: 36px; height: 36px; flex-basis: 36px; }
+  .m-roster { flex-wrap: nowrap; justify-content: flex-start; gap: 4px; }
+  .pg-cell { width: auto; height: 36px; flex: 0 1 36px; }
   .pg-cell .em { font-size: 21px; }
   .m-play { min-width: 230px; padding: 7px 52px 5px 18px; }
   .m-play-t { font-size: 28px; }
@@ -287,8 +282,9 @@ html, body {
   .m-moves { margin-top: 10px; gap: 6px 8px; }
   .m-moves em { font-size: 15px; }
   .m-moves kbd { display: none; }
-  .m-roster { position: absolute; left: 12px; right: 12px; bottom: calc(max(14px, env(safe-area-inset-bottom)) + 138px); justify-content: center; gap: 4px; }
-  .pg-cell { width: auto; flex: 1 1 0; max-width: 40px; height: 38px; }
+  .m-roster { position: absolute; left: 12px; right: 12px; bottom: calc(max(14px, env(safe-area-inset-bottom)) + 138px);
+    display: grid; grid-template-columns: repeat(8, minmax(0, 40px)); justify-content: center; gap: 11px 4px; }
+  .pg-cell { width: auto; height: 38px; }
   .pg-cell .em { font-size: 21px; }
   .m-deal { position: absolute; left: 16px; right: 16px; bottom: max(14px, env(safe-area-inset-bottom)); align-items: stretch; gap: 10px; }
   .m-stake { justify-content: space-between; gap: 8px; }
@@ -550,3 +546,50 @@ html, body {
 @media (max-height: 640px) {
   .play-btn { font-size: 21px; padding: 9px 40px; }
 }
+
+
+/* ---- Time Stop: the colour drains to the edges of the frame; Foresight: a blue wash ---- */
+.timetint {
+  position: absolute; inset: 0; pointer-events: none; opacity: 0;
+  background:
+    radial-gradient(ellipse at 50% 55%, rgba(40, 70, 160, 0) 30%, rgba(24, 44, 120, 0.42) 78%, rgba(10, 18, 60, 0.72) 100%),
+    repeating-conic-gradient(from 0deg at 50% 55%, rgba(210, 226, 255, 0.07) 0deg 1.2deg, rgba(210, 226, 255, 0) 1.2deg 30deg);
+  mix-blend-mode: hard-light;
+}
+.timetint.vision {
+  background:
+    radial-gradient(ellipse at 50% 50%, rgba(40, 90, 255, 0) 25%, rgba(30, 70, 230, 0.5) 100%),
+    repeating-linear-gradient(0deg, rgba(160, 200, 255, 0.1) 0 2px, rgba(160, 200, 255, 0) 2px 7px);
+  mix-blend-mode: hard-light;
+}
+
+/* ---- Foresight: what they're about to do, in order, over their head ---- */
+.fs {
+  position: absolute; left: 0; top: 0; display: flex; gap: 5px; pointer-events: none; z-index: 4;
+  filter: drop-shadow(3px 4px 0 rgba(20, 16, 24, 0.55));
+}
+.fs-step {
+  position: relative; width: 58px; padding: 5px 0 4px; display: flex; flex-direction: column; align-items: center;
+  background: var(--tile, #1d2233); border: 2.5px solid var(--ink, #141018); transform: skewX(-8deg) scale(0.4); opacity: 0;
+  transition: transform 0.16s cubic-bezier(0.2, 0.9, 0.3, 1.5), opacity 0.1s ease, background-color 0.12s ease;
+  color: #fff;
+}
+.fs-step > * { transform: skewX(8deg); }
+.fs-step i { width: 24px; height: 24px; display: block; }
+.fs-step i svg { width: 100%; height: 100%; display: block; }
+.fs-step b { font-family: var(--display); font-weight: 400; font-size: 13px; letter-spacing: 0.08em; line-height: 1.1; margin-top: 1px; }
+.fs-step em { font-style: normal; font-size: 8.5px; font-weight: 800; letter-spacing: 0.12em; color: #141018; background: #ffe45c; padding: 1px 4px 0; margin-top: 2px; }
+.fs-step.atk { color: #ff7d86; }
+.fs-step.blk { color: #8ecbff; }
+.fs-step.opn { color: #ffe45c; }
+.fs-step b { color: #fff; }
+.fs-step u { position: absolute; left: 0; bottom: -6px; height: 4px; width: 0; background: #fff; border: 1.5px solid var(--ink, #141018); opacity: 0; }
+/* the vision fills the strip in; afterwards it's all there, waiting */
+.fs.vision .fs-step.on, .fs:not(.vision) .fs-step { transform: skewX(-8deg) scale(1); opacity: 1; }
+.fs:not(.vision) .fs-step { opacity: 0.82; }
+.fs:not(.vision) .fs-step.now { opacity: 1; transform: skewX(-8deg) scale(1.22) translateY(-5px); background: #fff; z-index: 1; }
+.fs:not(.vision) .fs-step.now b { color: #141018; }
+.fs:not(.vision) .fs-step.now u { opacity: 1; animation: fs-run var(--d, 1s) linear forwards; }
+.fs:not(.vision) .fs-step.past { opacity: 0.32; transform: skewX(-8deg) scale(0.86); }
+@keyframes fs-run { from { width: 100%; } to { width: 0; } }
+@media (max-width: 700px) { .fs-step { width: 46px; } .fs-step b { font-size: 11px; } .fs-step i { width: 19px; height: 19px; } }

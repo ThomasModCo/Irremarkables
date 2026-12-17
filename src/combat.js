@@ -50,7 +50,7 @@ export const combatMethods = {
     const reach = CONFIG.ASSIST_RANGE * ch.curScale;
     let best = null, bs = 1e9;
     for (const b of this.bots) {
-      if (!b.ch.alive || b.held || !samePlane(b.ch, ch)) continue;
+      if (!b.ch.alive || b.held || !samePlane(b.ch, ch) || b.allyUntil > this.time) continue;   // (not the ones you've turned)
       const dx = b.ch.pos.x - ch.pos.x, dz = b.ch.pos.z - ch.pos.z;
       const d = Math.hypot(dx, dz);
       if (d > reach) continue;
@@ -196,7 +196,7 @@ export const combatMethods = {
     const struck = [];
 
     for (const b of [...this.bots]) {
-      if (!b.ch.alive || b.held) continue;
+      if (!b.ch.alive || b.held || b.allyUntil > this.time) continue;
       const dx = b.ch.pos.x - ch.pos.x, dz = b.ch.pos.z - ch.pos.z;
       const d = Math.hypot(dx, dz);
       if (!samePlane(b.ch, ch)) continue;
@@ -341,7 +341,8 @@ export const combatMethods = {
   // gravity, a slide along the ground, a landing
   stepBody(c, dt) {
     const ch = c.ch;
-    const floor = Math.max(0, this.world.buildingHeightAt(ch.pos.x, ch.pos.z) - ch.groundY);   // a roof catches a body too
+    let floor = Math.max(0, this.world.buildingHeightAt(ch.pos.x, ch.pos.z) - ch.groundY);   // a roof catches a body too
+    if (ch.altitude < floor - 1.2) floor = 0;              // (but one that ended up inside the wall is not lifted onto the roof)
     if (!c.landed) {
       c.vy -= 30 * dt;
       ch.altitude += c.vy * dt;
@@ -379,7 +380,7 @@ export const combatMethods = {
   updateCorpses(dt) {
     for (let i = this.corpses.length - 1; i >= 0; i--) {
       const c = this.corpses[i];
-      this.stepBody(c, dt);
+      if (!c.pin) this.stepBody(c, dt);                    // (pinned: held to a wall by sideways gravity, powers2.js)
       if (c.landed) c.ttl -= dt;                           // the clock only runs once they're down
       c.ch.update(dt, this.time);
       if (c.ttl < 0.6) c.ch.setOpacity(Math.max(0, c.ttl / 0.6));

@@ -12,6 +12,77 @@ const DRESS_FAR = 80;  // m from the focus to a chunk's nearest edge
 // procedural textures (drawn once, shared by every chunk)
 // ---------------------------------------------------------------------------
 
+// Broken glass for the tower facades. The facade is one tiling texture (4 x 4
+// windows to a tile), so a broken window can't be painted into it: the shader
+// works out which window a pixel is in, whether a blast has reached it, and
+// draws that window's own break (where it was hit, how many shards are left
+// in the frame, how far the cracks run) from a hash of the window. Close to
+// the blast the panes are blown out; further off they're only cracked.
+function glassPatch(sh, U) {
+  sh.uniforms.uSmash = U.uSmash;
+  sh.uniforms.uSmashT = U.uSmashT;
+  sh.vertexShader = sh.vertexShader
+    .replace('#include <common>', '#include <common>\nvarying vec3 vSmashW;')
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSmashW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+  sh.fragmentShader = sh.fragmentShader
+    .replace('#include <common>', `#include <common>
+      varying vec3 vSmashW;
+      uniform vec4 uSmash[4];
+      uniform float uSmashT;
+      float smHash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }`)
+    .replace('#include <color_fragment>', `#include <color_fragment>
+      #ifdef USE_MAP
+      {
+        vec3 dWx = dFdx(vSmashW), dWy = dFdy(vSmashW);
+        vec3 sfn = normalize(cross(dWx, dWy));
+        vec2 suv = vMapUv * 4.0;
+        vec2 cell = floor(suv), f = fract(suv);
+        vec2 g = (f - vec2(0.5, 0.508)) / vec2(0.42, 0.398);       // -1..1 across the pane
+        if (abs(sfn.y) < 0.5 && abs(g.x) < 1.0 && abs(g.y) < 1.0) {
+          // the middle of this window, in the world: one distance for the whole pane
+          vec2 dUx = dFdx(suv), dUy = dFdy(suv);
+          float det = dUx.x * dUy.y - dUx.y * dUy.x;
+          vec3 wc = vSmashW;
+          if (abs(det) > 1e-9) wc -= (dWx * dUy.y - dWy * dUx.y) / det * (f.x - 0.5) + (dWy * dUx.x - dWx * dUy.x) / det * (f.y - 0.5);
+          float lvl = 0.0;
+          for (int i = 0; i < 4; i++) {
+            vec4 s = uSmash[i];
+            float d = distance(wc, vec3(s.x, 2.0, s.y));
+            if (d < min(s.z, (uSmashT - s.w) * 34.0)) lvl = max(lvl, 1.0 - d / s.z);
+          }
+          if (lvl > 0.0) {
+            // one seed for the whole pane: which window (cell), which way the wall faces (in 16ths
+            // of a turn), and the tower's own tint. All of them whole numbers: a seed that wandered
+            // from pixel to pixel would turn the break into static.
+            float face = mod(floor(atan(sfn.z, sfn.x) * 2.5464790 + 0.5) + 16.0, 16.0);   // (so -pi and +pi are the same wall)
+            #ifdef USE_COLOR
+              vec3 tq = floor(vColor.rgb * 255.0 + 0.5);
+            #else
+              vec3 tq = vec3(0.0);
+            #endif
+            vec3 seed = vec3(cell, face * 3.0 + tq.r + tq.g * 3.0 + tq.b * 7.0);
+            float h1 = smHash(seed), h2 = smHash(seed + 17.1), h3 = smHash(seed + 31.7), h4 = smHash(seed + 5.3);
+            lvl = lvl * 0.8 + 0.2 + (h1 - 0.5) * 0.55;
+            if (lvl > 0.2) {
+              vec2 dd = g - (vec2(h2, h3) - 0.5) * 1.1;
+              float r = length(dd), a = atan(dd.y, dd.x) / 6.2832 + 0.5;
+              float n = 5.0 + floor(h4 * 5.0);
+              float saw = abs(fract(a * n + h1) - 0.5) * 2.0;
+              float saw2 = abs(fract(a * (n * 2.0 + 1.0) + h3) - 0.5) * 2.0;
+              float hole = (lvl - 0.2) * 2.7 * (0.42 + 0.58 * saw * (0.55 + 0.45 * saw2));
+              float crack = abs(fract(a * n + h1 + 0.5) - 0.5) * r * 6.2832 / n;   // a crack runs out from each corner of the hole
+              vec3 white = vec3(0.96, 0.99, 1.0);
+              if (r < hole) diffuseColor.rgb = mix(vec3(0.03, 0.035, 0.065), vec3(0.09, 0.11, 0.19), clamp(g.y * 0.5 + 0.5 + (h2 - 0.5) * 0.5, 0.0, 1.0));
+              else if (r < hole + 0.075) diffuseColor.rgb = white;
+              else if (crack < 0.024 && r < hole + 0.35 + lvl * 1.3) diffuseColor.rgb = mix(diffuseColor.rgb, white, 0.9);
+              else if (h4 > 0.45 && abs(r - (hole + 0.3 + h2 * 0.35)) < 0.02 && saw > 0.2) diffuseColor.rgb = mix(diffuseColor.rgb, white, 0.8);
+            }
+          }
+        }
+      }
+      #endif`);
+}
+
 function makeWindowTexture(warm = false) {
   // Comic-style facade tile: 4x4 windows per 4.8 m, inked mullions, glass
   // with a hard diagonal glare, a few lit / blind-drawn windows. The tower
@@ -385,9 +456,26 @@ export class World {
     this.towerMatCool = new THREE.MeshLambertMaterial({ map: this.windowTexCool, vertexColors: true });
     this.towerMatWarm = new THREE.MeshLambertMaterial({ map: this.windowTexWarm, vertexColors: true });
     this.buildingMats = [this.vcMat, this.towerMatCool, this.towerMatWarm];
+    // tower windows can be broken (the Banshee scream): the last few blasts, as
+    // (x, z, radius, time), read by the facade shader
+    this.smashU = { uSmash: { value: [0, 1, 2, 3].map(() => new THREE.Vector4(0, 0, 0, -1e3)) }, uSmashT: { value: 0 } };
+    this.smashI = 0;
+    for (const m of [this.towerMatCool, this.towerMatWarm]) {
+      m.userData.patch = (sh) => glassPatch(sh, this.smashU);
+      m.userData.patchKey = 'glass';
+      m.onBeforeCompile = m.userData.patch;
+      m.customProgramCacheKey = () => 'glass';
+    }
 
     this.update(this.focus, 0, true);
   }
+
+  // every tower window within r of (x, z) breaks, as the blast front reaches it
+  smashAt(x, z, r, time) {
+    this.smashU.uSmash.value[this.smashI].set(x, z, r, time);
+    this.smashI = (this.smashI + 1) % 4;
+  }
+  clearSmashes() { for (const v of this.smashU.uSmash.value) v.set(0, 0, 0, -1e3); }
 
   buildSky() {
     const SKY_R = 185;   // must stay inside the camera far plane (200)

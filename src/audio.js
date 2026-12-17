@@ -12,6 +12,8 @@ const VOL = {
   shatter: 0.8, tk: 0.55, slam: 0.75, invis: 1.4, xray: 1.3, morph: 1.2, dupe: 1.0, pickup: 1.1, potion: 1.0,
   fireball: 1.6, explosion: 1.0, landing: 0.95, grow: 0.8, nemesis: 0.8, death: 0.8, worldshift: 1.2, cashout: 0.8,
   skid: 0.7, engineRev: 0.9, block: 0.9, parry: 1.0, guardBreak: 0.95,
+  hypno: 1.1, sonic: 0.8, screech: 1.0, glass: 0.9, foresight: 1.1, tick: 1.0, timestop: 1.1, timego: 1.0,
+  gravUp: 1.0, gravTurn: 1.1, wake: 1.1,
 };
 
 class AudioEngine {
@@ -377,6 +379,88 @@ class AudioEngine {
     this.noise({ t, dur: 1.4, a: 0.3, peak: 0.14, fcurve: [300, 900, 2400, 4200, 2000], q: 4, send: 0.3 }); // phaser-ish sweep
     this.osc({ t, type: 'sawtooth', f: 110, f2: 220, dur: 1.3, a: 0.2, peak: 0.1, lp: 300, lp2: 2600, q: 4, send: 0.3 });
     this.bell(1760, t + 1.2, 0.08, 0.6, 1.5, 0.4);
+  }
+  // ---- the second wave of powers ----
+  // hypnosis: a music-box figure that keeps falling, and a slow wobble under it
+  hypno() {
+    if (!this.on) return; const t = this.t;
+    [1568, 1319, 1047, 1319, 1047, 880, 1047, 784].forEach((f, i) => this.bell(f, t + i * 0.085, 0.07, 0.5, 2.0, 0.45));
+    this.osc({ t, type: 'sine', f: 196, f2: 147, dur: 1.1, a: 0.1, peak: 0.1, hold: 0.5, d: 0.5, vib: [3.2, 12, 0.05], send: 0.4 });
+  }
+  // the sonic beam: a held, beating scream (short: it is re-struck while the beam is up)
+  sonic() {
+    if (!this.on || !this.gate('sonic', 0.22)) return; const t = this.t;
+    this.osc({ t, type: 'sawtooth', f: 880, f2: 990, glide: 'lin', dur: 0.34, a: 0.02, peak: 0.07, hold: 0.2, d: 0.12, lp: 1800, lp2: 4200, q: 6, vib: [28, 60], send: 0.25 });
+    this.osc({ t, type: 'square', f: 1325, f2: 1480, glide: 'lin', dur: 0.34, a: 0.02, peak: 0.03, hold: 0.2, d: 0.12, lp: 5200, vib: [31, 90], send: 0.25 });
+    this.noise({ t, dur: 0.34, a: 0.02, peak: 0.07, type: 'bandpass', f: 3200, f2: 4800, q: 3, send: 0.15 });
+  }
+  // the Banshee: a breath in, then everything at once
+  screech() {
+    if (!this.on) return; const t = this.t;
+    this.noise({ t, dur: 0.3, a: 0.25, peak: 0.1, type: 'bandpass', f: 600, f2: 2600, q: 2, send: 0.1 });
+    const s = t + 0.32;
+    for (const [f, type, v] of [[740, 'sawtooth', 0.11], [1110, 'sawtooth', 0.08], [1665, 'square', 0.04], [2217, 'sawtooth', 0.04]]) {
+      this.osc({ t: s, type, f: f * 0.7, f2: f * 1.22, dur: 1.1, a: 0.03, peak: v, hold: 0.6, d: 0.5, lp: 1500, lp2: 6500, q: 5, vib: [24 + Math.random() * 9, f * 0.06], send: 0.35 });
+    }
+    this.noise({ t: s, dur: 1.1, a: 0.03, peak: 0.2, type: 'bandpass', fcurve: [1800, 5200, 7000, 4200, 2600], q: 1.4, send: 0.3 });
+    this.thump(s, 0.6, 70);
+    this.crash(s + 0.02, 0.16, 1.3);
+  }
+  // a window going: the crack, then the pieces
+  glass() {
+    if (!this.on || !this.gate('glass', 0.07)) return; const t = this.t;
+    this.noise({ t, dur: 0.05, peak: 0.3, type: 'highpass', f: 4200, send: 0.1 });
+    this.crash(t, 0.14, 0.5);
+    for (let i = 0; i < 10; i++) this.bell(rnd(3600, 9800), t + 0.02 + rnd(0, 0.38), rnd(0.03, 0.07), rnd(0.05, 0.2), rnd(1.3, 3.4), 0.25);
+  }
+  // foresight: the tape runs forward, and snaps back
+  foresight() {
+    if (!this.on) return; const t = this.t;
+    this.osc({ t, type: 'sine', f: 300, f2: 2400, dur: 0.5, a: 0.02, peak: 0.08, send: 0.4 });
+    this.noise({ t, dur: 0.5, a: 0.05, peak: 0.1, type: 'bandpass', f: 900, f2: 6000, q: 3, send: 0.3 });
+    this.bell(2093, t + 0.02, 0.06, 0.5, 2.0, 0.5);
+  }
+  tick() {
+    if (!this.on || !this.gate('tick', 0.05)) return; const t = this.t;
+    this.osc({ t, type: 'square', f: 2100, f2: 1500, dur: 0.03, a: 0.001, peak: 0.07, lp: 5000, send: 0.2 });
+    this.bell(3136, t, 0.04, 0.12, 2.7, 0.3);
+  }
+  // time stops: everything winds down to nothing and a clock strikes once
+  timestop() {
+    if (!this.on) return; const t = this.t;
+    this.osc({ t, type: 'sawtooth', f: 520, f2: 38, dur: 0.75, a: 0.01, peak: 0.14, lp: 3200, lp2: 180, q: 3, send: 0.3 });
+    this.noise({ t, dur: 0.75, a: 0.01, peak: 0.16, type: 'lowpass', f: 6000, f2: 120, q: 1, send: 0.25 });
+    this.bell(392, t + 0.62, 0.14, 2.2, 1.41, 0.6);
+    this.bell(196, t + 0.62, 0.1, 2.6, 2.0, 0.6);
+  }
+  // ...and starts again
+  timego() {
+    if (!this.on) return; const t = this.t;
+    this.osc({ t, type: 'sawtooth', f: 40, f2: 520, dur: 0.45, a: 0.02, peak: 0.12, lp: 200, lp2: 3600, q: 3, send: 0.3 });
+    this.noise({ t, dur: 0.45, a: 0.1, peak: 0.12, type: 'lowpass', f: 150, f2: 6000, q: 1, send: 0.2 });
+    this.thump(t + 0.42, 0.5, 80);
+  }
+  // gravity lets go of somebody
+  gravUp() {
+    if (!this.on) return; const t = this.t;
+    this.osc({ t, type: 'sine', f: 70, f2: 420, dur: 0.7, a: 0.03, peak: 0.16, send: 0.3 });
+    this.osc({ t, type: 'triangle', f: 140, f2: 840, dur: 0.7, a: 0.05, peak: 0.05, vib: [7, 20], send: 0.3 });
+    this.noise({ t, dur: 0.6, a: 0.2, peak: 0.08, type: 'bandpass', f: 300, f2: 1800, q: 2, send: 0.2 });
+  }
+  // the whole street tips over: a long groan, down and then round
+  gravTurn() {
+    if (!this.on) return; const t = this.t;
+    this.osc({ t, type: 'sawtooth', f: 62, f2: 41, dur: 1.6, a: 0.25, peak: 0.16, hold: 0.9, d: 0.5, lp: 260, lp2: 900, q: 5, send: 0.35 });
+    this.osc({ t, type: 'sine', f: 31, f2: 55, glide: 'lin', dur: 1.6, a: 0.2, peak: 0.2, hold: 0.9, d: 0.5, send: 0.1 });
+    this.noise({ t, dur: 1.6, a: 0.4, peak: 0.12, fcurve: [200, 500, 1400, 700, 300], q: 3, send: 0.3 });
+    this.timp(49, t + 0.05, 0.4, 1.6);
+  }
+  // something that shouldn't be alive wakes up
+  wake() {
+    if (!this.on || !this.gate('wake', 0.06)) return; const t = this.t;
+    this.boing(rnd(300, 460), t, 0.14, 0.5);
+    this.slide(420, 980, t + 0.02, 0.22, 0.07);
+    this.bell(1568, t + 0.22, 0.06, 0.3, 2.0, 0.3);
   }
   // ---- the guard: a blow taken on the forearms, a parry, a guard smashed open
   block() {

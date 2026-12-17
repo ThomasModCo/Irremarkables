@@ -54,6 +54,31 @@ export const POWERS = [
     desc: 'Split into a squad of clones that hunt everything around you.',
     cooldown: 15, counter: 'pyro',
   },
+  {
+    id: 'hypnosis', name: 'Hypnosis', use: 'Turn an enemy', color: 0xe052ff, rare: false,
+    desc: 'Take over the nearest enemy\'s mind. For a while they fight for you and stand between you and the rest.',
+    cooldown: 10, counter: 'invisibility',
+  },
+  {
+    id: 'sonic', name: 'Acoustikinesis', use: 'Sonic beam', color: 0xff4d5e, rare: false,
+    desc: 'A focused beam of sound from your own throat. Whoever it sweeps over is left reeling, rooted and wide open.',
+    cooldown: 7, counter: 'telekinesis',
+  },
+  {
+    id: 'chrono', name: 'Chronokinesis', use: 'Foresight', color: 0x4d7dff, rare: false,
+    desc: 'Skip a few seconds ahead and watch what your enemy is about to do: every swing, every guard, every opening. Then answer it perfectly.',
+    cooldown: 9, counter: 'speed',
+  },
+  {
+    id: 'gravity', name: 'Gravitokinesis', use: 'Flip their gravity', color: 0x8b3dff, rare: true,
+    desc: 'Turn an enemy\'s gravity upside down. They fall into the sky, hang there, and then it remembers which way is down.',
+    cooldown: 8, counter: 'flight',
+  },
+  {
+    id: 'animation', name: 'Animation', use: 'Wake a sidekick', color: 0x5fe04a, rare: false,
+    desc: 'Bring the nearest thing on the street to life. It sprouts arms and legs, runs down your enemies and holds them still for you.',
+    cooldown: 11, counter: 'pyro',
+  },
 ];
 
 export const powerById = (id) => POWERS.find((p) => p.id === id);

@@ -109,6 +109,63 @@ export const ARCHETYPES = {
     suit: 'duplication',
     combat: { style: 'bruiser', speed: 0.75, damage: 86, range: 2.9, arc: 0.45, moves: ['drop_kick', 'standing_melee_attack_downward', 'stomp', 'standing_melee_attack_360_high'] },
   },
+  // ---- the second wave: built procedurally here, as references for the modelled versions ----
+  // the mesmerist: tall and thin, top hat, spiral spectacles that never stop turning
+  hypnosis: {
+    idle: 'idle_4', cast: 'standing_1h_magic_attack_01',
+    build: { height: 1.09, shoulder: 0.86, mass: 0.72, waist: 0.8, legLen: 1.08, definition: 0.5 },
+    age: 47, hair: 'slick', hairColor: 0x16121c, facialHair: 'curlyMoustache',
+    gear: ['topHat', 'spiralSpecs'], cape: 'medium',
+    palette: { primary: 0xf3eef8, secondary: 0x1b1226, accent: 0xe052ff, glow: 0xe052ff },
+    hueRange: 0.04,
+    suit: 'hypnosis',
+    combat: { style: 'mesmer', speed: 1.0, damage: 44, range: 2.8, arc: 0.45, moves: ['standing_melee_attack_horizontal', 'hook', 'side_kick', 'jab_cross'] },
+  },
+  // the screamer: barrel chest (lungs), headphones, a mouth that is always wide open
+  sonic: {
+    idle: 'ninja_idle_3', cast: 'standing_2h_magic_attack_03',
+    build: { height: 0.97, shoulder: 1.16, mass: 1.22, waist: 0.84, legLen: 0.98, definition: 0.9 },
+    age: 26, hair: 'pompadour', hairColor: 0xf4f1ea, hairStreak: 0xff4d6e, facialHair: null,
+    gear: ['headphones', 'screamMouth', 'speakerPads'], cape: null,
+    palette: { primary: 0xff4d6e, secondary: 0x1c2452, accent: 0x35e0ff, glow: 0xff4d5e },
+    hueRange: 0.03,
+    suit: 'sonic',
+    combat: { style: 'loud', speed: 1.05, damage: 54, range: 2.6, arc: 0.45, moves: ['hook', 'roundhouse_kick', 'elbow_uppercut_combo', 'standing_melee_kick'] },
+  },
+  // the timekeeper: an hourglass figure, a clock on the chest that really runs, gears for shoulders
+  chrono: {
+    idle: 'idle_4', cast: 'spell_cast',
+    build: { height: 1.03, shoulder: 1.14, mass: 0.9, waist: 0.66, legLen: 1.03, definition: 0.7 },
+    age: 58, hair: 'swoop', hairColor: 0xd9dde6, facialHair: 'handlebar',
+    gear: ['monocle', 'gearPauldrons', 'chestClock'], cape: 'short',
+    palette: { primary: 0x9a6233, secondary: 0x3a2416, accent: 0xf0c060, glow: 0x4d7dff },
+    hueRange: 0.04,
+    suit: 'chrono',
+    combat: { style: 'measured', speed: 1.2, damage: 42, range: 2.7, arc: 0.4, moves: ['jab_cross', 'side_kick', 'uppercut_jab', 'mma_kick'] },
+  },
+  // the heavyweight: short, enormously dense, with his own rocks in orbit
+  gravity: {
+    idle: 'idle_4', cast: 'standing_2h_magic_attack_03',
+    build: { height: 0.88, shoulder: 1.32, mass: 1.65, waist: 1.35, legLen: 0.86, definition: 0.75 },
+    age: 44, hair: 'bald', hairColor: 0x000000, facialHair: null,
+    gear: ['visorSlit', 'heavyBoots', 'orbit'], cape: null,
+    palette: { primary: 0x4a3fae, secondary: 0x1a1640, accent: 0xff9a3c, glow: 0x8b3dff },
+    hueRange: 0.04,
+    suit: 'gravity',
+    combat: { style: 'crushing', speed: 0.72, damage: 90, range: 2.9, arc: 0.45, moves: ['stomp', 'standing_melee_attack_downward', 'drop_kick', 'mutant_swiping'] },
+  },
+  // the animator: a living cartoon. Overalls, huge white gloves and red sneakers
+  // (the same ones his creations wear), a wind-up key between the shoulder blades
+  animation: {
+    idle: 'ninja_idle_3', cast: 'spell_cast',
+    build: { height: 0.98, shoulder: 0.9, mass: 0.8, waist: 0.95, legLen: 1.0, definition: 0.35 },
+    age: 24, hair: 'tuft', hairColor: 0xe8672a, facialHair: null,
+    gear: ['toonEyes', 'bigGloves', 'sneakers', 'windupKey'], cape: null,
+    palette: { primary: 0x2f9e4a, secondary: 0xf2e8cf, accent: 0xe8413c, glow: 0x5fe04a },
+    hueRange: 0.04,
+    suit: 'animation',
+    combat: { style: 'slapstick', speed: 1.2, damage: 40, range: 2.5, arc: 0.5, moves: ['kicking', 'jab_cross', 'mma_kick_2', 'roundhouse_kick_2'] },
+  },
 };
 
 export const archetypeFor = (powerId) => ARCHETYPES[powerId] || ARCHETYPES.flight;
@@ -292,6 +349,107 @@ export const SUITS = {
     }
     if (region === 'hand' || region === 'foot') return P.secondary;
     return band ? P.primary : mix(P.primary, P.secondary, 0.4);
+  },
+
+  // a stage mesmerist: ivory tailcoat with black lapels, and black-and-white stripes everywhere else
+  hypnosis(ctx, P) {
+    const { region, t, theta } = ctx;
+    const stripe = (n) => Math.floor((theta + 0.02) / (Math.PI * 2 / n)) % 2 === 0;
+    if (region === 'torso') {
+      const a = Math.abs(Math.atan2(Math.sin(theta - Math.PI / 2), Math.cos(theta - Math.PI / 2)));
+      if (t < 0.12) return P.accent;                                   // sash
+      if (t < 0.3) return a > 1.9 ? P.primary : stripe(11) ? P.secondary : P.primary;   // striped waistcoat; the coat's tails at the back
+      const lapel = 0.2 + (t - 0.3) * 1.1;
+      if (a < lapel - 0.3) return P.secondary;                         // shirt front (the spiral sits on it)
+      if (a < lapel + 0.12) return t > 0.86 ? P.accent : P.secondary;  // lapels, a magenta collar
+      return P.primary;
+    }
+    if (region === 'upperArm') return P.primary;
+    if (region === 'foreArm') return t > 0.74 ? P.accent : P.primary;  // cuffs
+    if (region === 'hand') return P.secondary;
+    if (region === 'thigh' || region === 'shin') return stripe(7) ? P.secondary : P.primary;
+    if (region === 'foot') return P.secondary;
+    return P.primary;
+  },
+
+  // a stage suit split down the middle, an equaliser across the chest and down each leg
+  sonic(ctx, P) {
+    const { region, t, theta, side } = ctx;
+    const col = Math.floor((theta + 0.02) / (Math.PI * 2 / 22));
+    const bar = (i) => 0.5 + 0.5 * Math.sin(i * 2.3 + 1.1) * Math.cos(i * 0.9);
+    if (region === 'torso') {
+      const a = Math.atan2(Math.sin(theta - Math.PI / 2), Math.cos(theta - Math.PI / 2));
+      if (t < 0.12) return P.accent;                                   // belt
+      if (Math.abs(a) < 1.35 && t > 0.3 && t < 0.42 + 0.3 * bar(col) && col % 1 === 0) return P.accent;   // the bars
+      return a > 0 ? P.primary : P.secondary;
+    }
+    if (region === 'upperArm') return side > 0 ? P.primary : P.secondary;
+    if (region === 'foreArm') return t > 0.6 ? P.accent : side > 0 ? P.secondary : P.primary;
+    if (region === 'hand') return P.secondary;
+    if (region === 'thigh') return side > 0 ? P.secondary : P.primary;
+    if (region === 'shin') return t > 1 - 0.25 - 0.5 * bar(col + side * 3) ? P.accent : side > 0 ? P.secondary : P.primary;
+    if (region === 'foot') return P.secondary;
+    return P.primary;
+  },
+
+  // a long brown coat, dark down the front, a dial of minute marks round the belt
+  chrono(ctx, P) {
+    const { region, t, theta } = ctx;
+    if (region === 'torso') {
+      if (t < 0.16) return t < 0.05 || Math.floor((theta + 0.02) / (Math.PI * 2 / 22)) % 2 === 0 ? P.accent : P.secondary;   // the dial
+      if (t > 0.9) return P.accent;                                    // collar
+      if (front(theta, 0.42)) return P.secondary;                      // the double-breasted front (the buttons are modelled)
+      if (front(theta, 0.72)) return P.accent;                         // piping
+      return P.primary;
+    }
+    if (region === 'upperArm') return P.primary;
+    if (region === 'foreArm') return t > 0.7 ? P.accent : P.primary;
+    if (region === 'hand') return P.secondary;
+    if (region === 'thigh') return Math.abs(Math.sin(theta)) > 0.94 ? P.primary : P.secondary;   // the coat hangs to the knee, front and back
+    if (region === 'shin') return t > 0.6 ? P.primary : P.secondary;                             // spats
+    if (region === 'foot') return P.secondary;
+    return P.primary;
+  },
+
+  // deep space, with an accretion ring tilted across the chest
+  gravity(ctx, P) {
+    const { region, t, theta } = ctx;
+    const star = (Math.sin(theta * 37.1 + t * 91.7) * 43758.5453) % 1;
+    if (region === 'torso') {
+      const a = Math.atan2(Math.sin(theta - Math.PI / 2), Math.cos(theta - Math.PI / 2));
+      const ring = 0.6 + 0.1 * Math.sin(theta + 0.6);
+      if (Math.abs(t - ring) < 0.035) return P.accent;
+      if (Math.abs(t - ring) < 0.06) return mix(P.accent, P.primary, 0.6);
+      if (front(theta, 0.42) && Math.hypot(a, (t - 0.74) * 2) < 0.24) return P.secondary;   // the hole in the middle of it
+      if (t < 0.13) return P.secondary;
+      return Math.abs(star) > 0.965 ? new THREE.Color(0xfff4e0) : P.primary;
+    }
+    if (region === 'hand' || region === 'foot') return P.secondary;
+    if (region === 'foreArm' && t > 0.6) return P.accent;
+    if (region === 'shin' && t > 0.55) return P.secondary;
+    return Math.abs(star) > 0.972 ? new THREE.Color(0xfff4e0) : P.primary;
+  },
+
+  // overalls over a striped shirt
+  animation(ctx, P) {
+    const { region, t, theta } = ctx;
+    const a = Math.atan2(Math.sin(theta - Math.PI / 2), Math.cos(theta - Math.PI / 2));
+    if (region === 'torso') {
+      if (t < 0.46) return t > 0.4 ? mix(P.primary, P.secondary, 0.25) : P.primary;      // trousers and waistband
+      if (front(theta, 0.55) && t < 0.74) {
+        if (Math.hypot(a, (t - 0.6) * 1.6) < 0.14) return P.accent;                     // a patch pocket
+        return P.primary;                                                               // the bib
+      }
+      if (Math.abs(Math.abs(a) - 0.5) < 0.11 && t >= 0.7) return P.primary;             // straps, front and over the back
+      if (Math.abs(Math.abs(a) - 0.5) < 0.13 && Math.abs(t - 0.74) < 0.03) return new THREE.Color(0xffd23f);   // buttons
+      return Math.floor(t * 16) % 2 === 0 ? P.secondary : P.accent;                     // the striped shirt
+    }
+    if (region === 'upperArm' || region === 'foreArm') return Math.floor(t * 7) % 2 === 0 ? P.secondary : P.accent;
+    if (region === 'hand') return new THREE.Color(0xffffff);
+    if (region === 'thigh') return P.primary;
+    if (region === 'shin') return t < 0.82 ? P.primary : P.secondary;                  // rolled cuffs
+    if (region === 'foot') return P.accent;
+    return P.primary;
   },
 
   duplication(ctx, P) {

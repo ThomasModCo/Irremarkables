@@ -447,8 +447,9 @@ export class Character {
     const running = !airborne && this.alive && speed > 3 && !this.backward && !this.anim.over;
     const wantRoll = airborne ? -Math.max(-0.6, Math.min(0.6, this.turnRate * 0.16)) : running ? -Math.max(-0.16, Math.min(0.16, this.turnRate * 0.04)) : 0;
     const wantPitch = this.dive ? -1.15 : airborne && !this.backward && speed > 1.6 ? -0.10 * Math.min(1, speed / 12) : running ? -0.05 * Math.min(1, speed / 10) : 0;
-    this.roll += (wantRoll - this.roll) * Math.min(1, dt * 5);
-    this.pitch += (wantPitch - this.pitch) * Math.min(1, dt * (this.dive ? 9 : 4));
+    // (lean: a move tipping the whole body, e.g. bracing against sideways gravity)
+    this.roll += (wantRoll + (this.lean?.r ?? 0) - this.roll) * Math.min(1, dt * 5);
+    this.pitch += (wantPitch + (this.lean?.p ?? 0) - this.pitch) * Math.min(1, dt * (this.dive ? 9 : 4));
     // a body knocked out of the air tumbles as it falls (the game drives it)
     this.tumble += this.tumbleRate * dt;
     if (this.body) this.body.rotation.set(this.pitch + this.tumble, 0, this.roll);

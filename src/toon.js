@@ -80,6 +80,8 @@ function toToon(m) {
   t.name = m.name;
   if (m.flatShading) t.flatShading = true; // not a ctor option on toon, but the shader honours it
   t.userData = { ...m.userData, toonFrom: m.type };
+  // a material's own shader patch (e.g. the towers' breakable windows) carries over
+  if (m.userData.patch) { t.onBeforeCompile = m.userData.patch; t.customProgramCacheKey = () => 'toon+' + m.userData.patchKey; }
   converted.set(m, t);
   // keep later colour/opacity tweaks by game code working (tints, fades)
   t.color = m.color;

@@ -14,6 +14,13 @@
 //   invisibility  Phantom Strike  vanish and cut down the nearest few, unseen
 //   shapeshift    Road Rage       become a car and drive it: six seconds of running people down
 //
+// and the second wave, which live in powers2.js (the first four) and living.js:
+//   hypnosis      Mass Hypnosis   everyone near you changes sides for a while
+//   sonic         Banshee         a scream: kills close, dazes wide, breaks every window
+//   chrono        Time Stop       five seconds in which only you move
+//   gravity       Sidewinder      down is sideways: everyone falls into the nearest wall
+//   animation     Street Party    the props around you get up and fight
+//
 // These are methods of Game (installed onto its prototype by game.js).
 import * as THREE from 'three';
 import { CONFIG } from './config.js';
@@ -33,6 +40,12 @@ export const SUPERS = {
   xray: { name: 'Gamma Gaze', cooldown: 15 },
   shapeshift: { name: 'Road Rage', cooldown: 24 },
   duplication: { name: 'The Mob', cooldown: 22 },
+  // (these five live in powers2.js and living.js)
+  hypnosis: { name: 'Mass Hypnosis', cooldown: 22 },
+  sonic: { name: 'Banshee', cooldown: 18 },
+  chrono: { name: 'Time Stop', cooldown: 24 },
+  gravity: { name: 'Sidewinder', cooldown: 22 },
+  animation: { name: 'Street Party', cooldown: 24 },
 };
 
 // Road Rage: how the car handles
@@ -825,7 +838,9 @@ export const superMethods = {
     if (!P) return;
     if (P.super?.id === 'telekinesis') this.dropMaelstrom(P.super);
     if (P.super?.id === 'shapeshift') this.carEnd(P.super, P.ch);
+    if (P.super?.id === 'gravity') for (const p of P.super.props) if (!p.done && p.l.alive) { p.l.busy = false; p.l.mesh.rotation.z = 0; p.l.mesh.position.y = p.l.baseY ?? 0; }
     if (P.super) P.ch.stopCast();
+    this.resetPowers2();
     P.super = null;
     const m = P.meteor;
     if (m?.carry && m.carry.ch.alive) { m.carry.held = false; m.carry.ch.setHeld(false); m.carry.ch.altitude = 0; }

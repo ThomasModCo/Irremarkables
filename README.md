@@ -9,7 +9,7 @@ Pick a superpower, place your bet, and drop into a continuous lobby battle royal
 `src/menu.js`. The main menu is the hero you are about to play, alone in a studio, on film. The city, the other heroes and the coins are all put away (and paused) while the lobby is up, so nothing competes with who you are choosing.
 
 - **The backdrop** is a blue comic-book panel drawn behind everything: bright behind the hero, deep at the corners, a slow sunburst and print dots toward the edges, always centred on what the shot is aimed at. The floor is a disc under the hero that breaks into dots before it reaches a horizon.
-- **The hero** idles, and every few seconds shows what they do: the flyer lifts off and hovers, the speedster runs two laps in a blur, the pyro pours flame, the telekinetic floats a bin, the teleporter blinks away and back, x-ray sends out scanning pulses, the shapeshifter folds into the Road Rage car and back, the duplicator is suddenly three. Between those: a fist pump, a bit of shadow-boxing.
+- **The hero** idles, and every few seconds shows what they do: the flyer lifts off and hovers, the speedster runs two laps in a blur, the pyro pours flame, the telekinetic floats a bin, the teleporter blinks away and back, x-ray sends out scanning pulses, the shapeshifter folds into the Road Rage car and back, the duplicator is suddenly three, the mesmerist's spiral opens on the floor, the screamer lets a beam of rings go, a clock face lands round the timekeeper and the colour drains out of the room, something beside the heavyweight falls upward, and the hydrant next to the animator gets up, jogs, throws a punch and sits back down. Between those: a fist pump, a bit of shadow-boxing.
 - **The camera** cuts between slow cinematic moves (a low hero angle, a portrait, an orbit, over the shoulder, a crane, a tilt up from the boots), shuffled, alternating tight and wide. A power that needs room cuts to a shot that shows it.
 - **Changing hero** (the arrows on screen, ← / →, a swipe, the roster strip, D-pad or right stick) swaps them in a burst of their colour, rising out of a landing, with a quick push-in. It never blocks, so you can flip through as fast as you press. Rare heroes outside the current rotation can be looked at but not played.
 - **The page** only frames the scene: who they are on the left (name, a caption, their power and their finisher), the stake tiles and DROP IN on the right (under the thumb on a phone). The accent colour follows the hero; the stake and the button stay yellow so the money is always in the same place.
@@ -24,9 +24,9 @@ Pick a superpower, place your bet, and drop into a continuous lobby battle royal
 
 ## Superpowers
 
-Flight, Super Speed, Invisibility, Telekinesis, Pyrokinesis (rare), Cryokinesis (rare), Teleportation, X-Ray Vision, Shapeshifting, Duplication. You can switch powers a limited number of times per game (3 by default).
+Flight, Super Speed, Invisibility, Telekinesis, Pyrokinesis (rare), Cryokinesis (rare), Teleportation, X-Ray Vision, Shapeshifting, Duplication, Hypnosis, Acoustikinesis, Chronokinesis, Gravitokinesis (rare), Animation. You can switch powers a limited number of times per game (3 by default).
 
-Each power has two uses. The **power** button is the utility use (fly, sprint, vanish, lift one thing, a flame jet, a freezing wave, a blink, see through walls, hide as a prop, two copies). The **finisher** button is the fatal one, on its own longer cooldown (`src/supers.js`):
+Each power has two uses. The **power** button is the utility use (fly, sprint, vanish, lift one thing, a flame jet, a freezing wave, a blink, see through walls, hide as a prop, two copies; the five newer ones are in the second table). The **finisher** button is the fatal one, on its own longer cooldown (`src/supers.js`):
 
 | Power | Finisher | What it does |
 |---|---|---|
@@ -40,6 +40,21 @@ Each power has two uses. The **power** button is the utility use (fly, sprint, v
 | X-Ray Vision | Gamma Gaze | a 1.5 s eye beam down your line of sight (turn to sweep it) |
 | Invisibility | Phantom Strike | vanish and cut down the nearest five, one after another, unseen |
 | Shapeshifting | Road Rage | folds into a car in your hero's colours that you drive for 6 s with the usual stick or keys (it drifts through corners, bounces off walls, brakes and reverses on back). Anyone the bumper meets at speed goes over the hood; props in the way are flattened. Press the finisher again to climb out early |
+
+The second wave (`src/powers2.js`, and `src/living.js` for Animation). These put enemies into states the ordinary bot brain doesn't have (turned, dazed, lofted, stopped, following a script), so the game asks `botOverride()` about every bot before it thinks for itself.
+
+| Power | Power button | Finisher | What the finisher does |
+|---|---|---|---|
+| Hypnosis | **Turn an enemy**: the one in reach (or the nearest you face, out to 10 m) is yours for 10 s. It goes for whoever is after you first, hits harder than it did for itself, its kills are paid to you, and your own blows pass over it. When the trance ends it is dazed for a moment | Mass Hypnosis | everyone within 13 m is turned for 9 s, and frenzied: faster, and hitting much harder |
+| Acoustikinesis | **Sonic beam**: 1.7 s of sound from the mouth, wherever you point it (turn to sweep it), 17 m long. It does no damage: whoever it touches is dazed for 3.6 s, rooted, guard down, and every blow on them is a counter | Banshee | a breath in, then a scream: kills within 6.5 m, dazes for 5 s out to 15 m, and breaks every pane of glass within 26 m |
+| Chronokinesis | **Foresight**: time runs on without you for a second and the enemy goes through their next four moves at speed; a strip over their head lists them (SWING, GUARD, OPEN) with the answer under each (BLOCK, WAIT, STRIKE). Then it happens for real, on the clock. A guard you were shown turns your blow if you swing into it; the last move is always a mistake that leaves them open | Time Stop | 5 s in which nothing but you moves |
+| Gravitokinesis (rare) | **Flip their gravity**: one enemy falls upward to about 8.5 m, hangs, and is dropped: 70 damage on landing, and dazed if they live | Sidewinder | for two seconds down is the way you are facing |
+| Animation | **Wake a sidekick**: the nearest prop (or one conjured, on a bare street) gets up for 10 s. It runs to whoever is after you and wraps its arms round them: held, they can't swing and are open to your counter. It softens them up but never takes the kill | Street Party | every prop within 17 m wakes (at least four: more come up through the pavement on a quiet street) and mobs the enemies near you for 11 s |
+
+- **Broken glass.** The tower facades are one tiling texture, so a broken window can't be painted into it. The facade shader (`glassPatch` in `src/world.js`) works out which window each pixel is in, whether a blast has reached it yet (the break travels outward with the sound), and draws that window's own break from a hash of the window: where it was hit, how many shards are left in the frame, how far the cracks run, whether a ring crack formed. Close to the scream the panes are blown out; further off they are only cracked; no two are alike, and they stay broken for the rest of the round. Parked cars get crazed panes over the cabin (one of six generated sheets, each face reading a different part of it), and glass comes down off every face that was looking at you.
+- **Time Stop.** Bots are not updated; each has its own clock, at zero. Hitting one runs its clock for a moment, eased up and eased back down, so it reels, slides with the blow, and stops again where it ended up. An enemy you kill turns translucent and stays standing. When time starts again everyone's clock eases back to one and the dead all fall together, paid at that moment. Their swings already in the air, their shots and falling bodies wait too.
+- **Sidewinder.** Enemies near you lift off the ground and accelerate the way you are facing until something stops them: a wall, a tower, a parked car. A hard landing kills, a soft one hurts. The dead are held to the wall they hit, lying on it as if it were the floor; bins, benches and hydrants slide the same way and break against it. The camera goes side-on and rolls so the fall runs downhill across the frame, the hero slides a few steps and braces on one hand, leaning into the new floor. Then gravity is put back and everything on the walls comes down at once.
+- **Living props** are the ordinary prop meshes with limbs hung on them: rubber-hose legs in red sneakers, arms in white gloves, eyes with a scowl. The limbs are rigid pieces on pivots posed in code (a sprout with overshoot, an idle bounce, a run cycle, a punch, a grab, a flinch, a fold-away). Where they attach is measured on the mesh when it wakes, so a reshaped prop still gets them in the right place. Long props (cars, benches of that shape) get a pair of legs at each end and gallop. A living prop takes a few blows before it goes back to sleep; when its time is up it is furniture again, wherever it stopped.
 
 ## Hand-to-hand combat
 
@@ -228,7 +243,12 @@ renders from several angles, measured size, triangle count, materials, colour
 palette, variation rules, notes for a reskin and links to the source.
 
 The pictures are rendered by the game's own code. They currently show the
-procedural originals from before the cel-shaded reskin, not the new models. After changing any asset, regenerate and commit the output:
+procedural originals from before the cel-shaded reskin, not the new models.
+The five newest heroes (Hypnosis, Acoustikinesis, Chronokinesis,
+Gravitokinesis, Animation) have no modelled version yet: the procedural one in
+the catalog is what the game shows, and is the reference for reskinning them.
+The **Living props** section has the eight props the Animation power wakes,
+standing, mid-stride and mid-punch. After changing any asset, regenerate and commit the output:
 
 ```bash
 npm run catalog           # everything (about 30 s)

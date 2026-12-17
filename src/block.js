@@ -167,7 +167,7 @@ export const blockMethods = {
   // ---------------- the player's blow on a bot ----------------
   botGuarding(b) {
     const t = this.time;
-    return b.ch.alive && !b.held && !b.ch.frozen && !b.ch.attacking && !b.ch.flying && b.ch.altitude < 0.6 && t >= (b.guardAt ?? 1e9) && t < (b.guardUntil || 0) && !(b.openUntil > t);
+    return b.ch.alive && !b.held && !b.ch.frozen && !b.ch.attacking && !b.ch.flying && b.ch.altitude < 0.6 && t >= (b.guardAt ?? 1e9) && t < (b.guardUntil || 0) && !(b.openUntil > t) && !this.stop && !(b.allyUntil > t);
   },
 
   // null: the guard had nothing to do with it (the blow lands). Otherwise
@@ -178,7 +178,8 @@ export const blockMethods = {
     if (P.invisUntil > now()) return null;                // you can't block what you can't see
     const nx = b.ch.pos.x - ch.pos.x, nz = b.ch.pos.z - ch.pos.z, d = Math.hypot(nx, nz) || 1;
     const cx = b.ch.pos.x - (nx / d) * 0.55, cy = b.ch.feetY + 1.35, cz = b.ch.pos.z - (nz / d) * 0.55;
-    if (b.parryRoll && t - b.guardAt <= PARRY + 0.02) {
+    // (forceParry: a guard you were shown coming, in Foresight: walk into it and it turns you)
+    if (b.forceParry || (b.parryRoll && t - b.guardAt <= PARRY + 0.02)) {
       this.parryPlayer(b, cx, cy, cz);
       return 'parried';
     }

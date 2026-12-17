@@ -70,6 +70,40 @@ const GLYPHS = {
     <path d="M24 56 C24 40 32 36 40 36 C48 36 56 40 56 56 Z" fill="${l}"/>
     <circle cx="24" cy="24" r="9" fill="${c}"/>
     <path d="M8 60 C8 44 16 40 24 40 C32 40 40 44 40 60 Z" fill="${c}"/>`,
+  // a spiral you shouldn't look at
+  hypnosis: (c, l) => `
+    <circle cx="32" cy="32" r="26" fill="${c}"/>
+    <path d="M32 32 C32 27 39 27 39 33 C39 41 26 41 25 32 C24 21 41 18 45 31 C49 46 27 52 19 38" fill="none" stroke="${INK}" stroke-width="8" stroke-linecap="round"/>
+    <path d="M32 32 C32 27 39 27 39 33 C39 41 26 41 25 32 C24 21 41 18 45 31 C49 46 27 52 19 38" fill="none" stroke="${l}" stroke-width="3.5" stroke-linecap="round"/>`,
+  // an open mouth and the rings coming out of it
+  sonic: (c, l) => `
+    <path d="M6 18 C22 18 26 24 26 32 C26 40 22 46 6 46 Z" fill="${c}"/>
+    <path d="M9 26 H20 M9 38 H19" stroke="#fff" stroke-width="4" stroke-linecap="round" fill="none"/>
+    <path d="M34 22 C39 28 39 36 34 42" fill="none" stroke="${l}" stroke-width="5" stroke-linecap="round"/>
+    <path d="M43 15 C51 25 51 39 43 49" fill="none" stroke="${c}" stroke-width="5" stroke-linecap="round"/>
+    <path d="M52 8 C63 22 63 42 52 56" fill="none" stroke="${l}" stroke-width="5" stroke-linecap="round"/>`,
+  // a stopwatch
+  chrono: (c, l) => `
+    <path d="M26 4 H38 V11 H26 Z" fill="${l}"/>
+    <path d="M49 14 L54 19" stroke="${l}" stroke-width="5" stroke-linecap="round" fill="none"/>
+    <circle cx="32" cy="36" r="23" fill="${c}"/>
+    <circle cx="32" cy="36" r="15" fill="#fff"/>
+    <path d="M32 36 V25 M32 36 L40 41" stroke="${INK}" stroke-width="4" stroke-linecap="round" fill="none"/>`,
+  // a heavy body, its ring, and arrows that point the wrong way
+  gravity: (c, l) => `
+    <path d="M12 60 V46 M7 51 L12 45 L17 51 M52 60 V46 M47 51 L52 45 L57 51" stroke="${l}" stroke-width="4" stroke-linecap="round" fill="none"/>
+    <ellipse cx="32" cy="27" rx="27" ry="8" fill="${l}" transform="rotate(-18 32 27)"/>
+    <circle cx="32" cy="27" r="15" fill="${c}"/>
+    <path d="M24 23 C27 18 33 17 37 19" stroke="#fff" stroke-width="3" stroke-linecap="round" fill="none" opacity="0.8"/>`,
+  // a fire hydrant with eyes, up on its feet
+  animation: (c, l) => `
+    <path d="M22 50 L16 58 H26 Z M42 50 L48 58 H38 Z" fill="#e8413c"/>
+    <path d="M18 30 L6 22 M46 30 L58 22" stroke="${l}" stroke-width="6" stroke-linecap="round" fill="none"/>
+    <path d="M20 50 V22 C20 10 44 10 44 22 V50 Z" fill="${c}"/>
+    <path d="M16 20 H48 V26 H16 Z" fill="${l}"/>
+    <circle cx="27" cy="34" r="4.5" fill="#fff"/><circle cx="38" cy="34" r="4.5" fill="#fff"/>
+    <circle cx="28" cy="35" r="1.6" fill="${INK}" stroke="none"/><circle cx="39" cy="35" r="1.6" fill="${INK}" stroke="none"/>
+    <path d="M27 43 C30 47 35 47 38 43" stroke="${INK}" stroke-width="2.5" stroke-linecap="round" fill="none"/>`,
 };
 
 function lighten(color, k = 0.45) {

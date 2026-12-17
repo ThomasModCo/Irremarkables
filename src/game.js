@@ -24,6 +24,8 @@ import { superMethods, SUPERS } from './supers.js';
 import { propMethods } from './props.js';
 import { menuMethods } from './menu.js';
 import { blockMethods } from './block.js';
+import { power2Methods } from './powers2.js';
+import { livingMethods } from './living.js';
 
 const now = () => performance.now() / 1000;
 const TK_COLOR = 0xc07bff;
@@ -60,6 +62,11 @@ const BAM_WORDS = {
   parry: ['PARRY!', 'DENIED!'],
   guardbreak: ['GUARD BREAK!', 'CRACK!'],
   counter: ['COUNTER!'],
+  turned: ['TURNED!', 'MINE!', 'OBEY!'],
+  dazed: ['DAZED!', 'REELING!', 'EEEEE!'],
+  flip: ['WHOOP!', 'UP!', 'FLIP!'],
+  open: ['OPEN!', 'NOW!'],
+  wake: ['BOING!', 'POP!', 'SPROING!'],
 };
 const BAM_STYLE = {
   hit: { size: 1 },
@@ -74,6 +81,11 @@ const BAM_STYLE = {
   parry: { size: 1.3, color: '#ffe45c' },
   guardbreak: { size: 1.25, color: '#ff6b6b' },
   counter: { size: 1.2, color: '#ffb347' },
+  turned: { size: 1.1, color: '#f08cff' },
+  dazed: { size: 1.05, color: '#ff8f9a' },
+  flip: { size: 1.1, color: '#b98cff' },
+  open: { size: 1.2, color: '#ffe45c' },
+  wake: { size: 1.1, color: '#8df07a' },
 };
 
 // powers whose cast is a quick gesture you can run straight out of
@@ -163,6 +175,8 @@ export class Game {
     this._v2 = new THREE.Vector3();
 
     this.initProps();
+    this.initPowers2();
+    this.initLiving();
     this.initMenu();
     this.collectibles.respawnAll();
     for (let i = 0; i < CONFIG.BOT_COUNT; i++) this.spawnBot({ initial: true });
@@ -351,18 +365,21 @@ export class Game {
     b.stalkCd -= dt;
 
     const phase = this.director.phase;
-    const hunting = b.hunter && phase === 'strike' && this.player?.ch.alive && this.state === 'playing';
-    const stalking = b.hunter && phase === 'stalk' && this.player?.ch.alive && this.state === 'playing';
+    const ally = b.allyUntil > this.time;                     // hypnotised: yours for now
+    const hunting = !ally && b.hunter && phase === 'strike' && this.player?.ch.alive && this.state === 'playing';
+    const stalking = !ally && b.hunter && phase === 'stalk' && this.player?.ch.alive && this.state === 'playing';
     const playerTargetable = this.player && this.player.ch.alive && this.state === 'playing' &&
       !this.playerHidden() && this.player.ch.curScale < 1.5;
 
-    if (b.repath <= 0 && !hunting) {
+    if (ally) { if (b.repath <= 0) this.allyRepath(b); }
+    else if (b.repath <= 0 && !hunting) {
       b.repath = rand(1.2, 3);
       b.target = null;
       let best = null, bestD = 24;
       for (const other of this.bots) {
         if (other === b || !other.ch.alive || other.ch.frozen || other.held) continue;
         if (Math.abs(other.ch.feetY - ch.feetY) > 4) continue;   // can't reach them up there
+        if (other.allyUntil > this.time && this.player && other.ch.pos.distanceTo(this.player.ch.pos) > 26) continue;
         const d = ch.pos.distanceTo(other.ch.pos);
         if (d < bestD) { best = other; bestD = d; }
       }
@@ -398,7 +415,7 @@ export class Game {
 
     const dx = dest.x - ch.pos.x, dz = dest.z - ch.pos.z;
     const dist = Math.hypot(dx, dz);
-    let speed = (hunting ? CONFIG.HUNTER_SPEED : CONFIG.BOT_SPEED) * this.botImpulse(b, dt);
+    let speed = (hunting ? CONFIG.HUNTER_SPEED : CONFIG.BOT_SPEED) * this.botImpulse(b, dt) * (ally ? (b.frenzy ? 1.5 : 1.3) : 1);
 
     // power quirks — spectacle & motion variety
     if (b.quirkCd <= 0) {
@@ -425,7 +442,7 @@ export class Game {
       this.fx.emitDir(ch.pos.x, 1, ch.pos.z, this._v1.set(-dx / (dist || 1), 0, -dz / (dist || 1)),
         { count: 1, shape: 'streak', color: FXC.speed, color2: FXC.speedDeep, speed: 5, life: 0.3, size: 1.3, cone: 0.15, jitter: 0.4 });
     }
-    ch.setOpacity(b.fadeUntil && now() < b.fadeUntil ? 0.25 : 1);
+    ch.setOpacity(!ally && b.fadeUntil && now() < b.fadeUntil ? 0.25 : 1);
 
     // flight altitude
     const chasingFlyer = hunting && this.player.ch.altitude > 2;
@@ -486,7 +503,7 @@ export class Game {
     const victim = b.target === 'player' ? this.player?.ch : b.target?.ch;
     if (chasing && dist < ch.combat.range && b.attackCd <= 0 && victim && samePlane(ch, victim) && !ch.attacking) {
       const mv = ch.startAttack();
-      b.attackCd = mv.duration + rand(0.25, 0.7);
+      b.attackCd = mv.duration + (ally && b.frenzy ? 0.1 : rand(0.25, 0.7));
       // face the target for the swing
       ch.yaw = Math.atan2(dx, dz);
       for (const at of mv.hits) {
@@ -524,18 +541,24 @@ export class Game {
       const d = att.ch.pos.distanceTo(tgt.ch.pos);
       if (d > h.range + 0.6 || !samePlane(att.ch, tgt.ch)) continue;
       if (this.botBlocksBot(tgt, att)) continue;
-      tgt.hp -= h.damage;
+      // a hypnotised bot fights for you: harder than it fought for itself, and its kills are yours
+      const mine = h.owner === 'clone' || att.allyUntil > this.time;
+      tgt.hp -= h.damage * (h.owner === 'bot' && mine ? (att.frenzy ? 2.4 : 1.5) : 1);
       tgt.ch.hitReaction();
       this.hitFx(tgt.ch.pos.x, 1.4 + tgt.ch.altitude, tgt.ch.pos.z, 0.8);
-      if (tgt.hp <= 0) this.killBot(tgt, h.owner === 'clone' ? { byPlayer: true } : { byBot: att });
-      else if (h.owner === 'clone' || Math.random() < 0.5) this.bam(tgt.ch.pos.x, 1.5 + tgt.ch.altitude, tgt.ch.pos.z, 'hit', 0.75);
+      if (tgt.hp <= 0) this.killBot(tgt, mine ? { byPlayer: true } : { byBot: att });
+      else if (mine || Math.random() < 0.5) this.bam(tgt.ch.pos.x, 1.5 + tgt.ch.altitude, tgt.ch.pos.z, 'hit', 0.75);
     }
   }
 
   // tint: the colour of a 'slam' (telekinetic purple unless something else did it)
   // noCam: no kill-cam for this one (the move it's part of has its own shot)
-  killBot(b, { byPlayer = false, byBot = null, cause = 'attack', silent = false, tint = null, noCam = false } = {}) {
+  killBot(b, opts = {}) {
+    const { byPlayer = false, byBot = null, cause = 'attack', silent = false, tint = null, noCam = false, force = false } = opts;
     if (!b.ch.alive) return;
+    // Time Stop: they're dead, but they won't fall until time starts again
+    if (this.stop && !this.stop.releasing && !force && !silent) { this.doom(b, { ...opts, byPlayer: true }); return; }
+    if (b.swirl) { b.swirl.parent?.remove(b.swirl); b.swirl = null; }   // (its material is shared: keep it out of the body's disposal)
     b.ch.alive = false;
 
     const px = b.ch.pos.x, py = b.ch.altitude + 1.2, pz = b.ch.pos.z;
@@ -957,6 +980,12 @@ export class Game {
         this.vfx.duplicate(px, py, pz, this.clones.slice(-2).map((c) => c.ch.pos));
         break;
       }
+      default: {
+        // the second wave (powers2.js, living.js): each says whether it found something to do
+        used = this['power_' + power.id]?.(P, ch) === true;
+        if (!used) { ch.stopCast(); this.ui.announce('NO ONE IN REACH', { dur: 800 }); SFX.click?.(); }
+        break;
+      }
     }
 
     if (used) {
@@ -964,7 +993,8 @@ export class Game {
       this.cam.power(power.id);
       const L = { cryo: [FXC.ice, 22, 0.7, 20], teleport: [FXC.tele, 16, 0.45, 14], speed: [FXC.speed, 10, 0.35, 12],
         flight: [FXC.sky, 10, 0.4, 12], invisibility: [FXC.invis, 8, 0.4, 10], xray: [0xd0ff5c, 10, 0.5, 14],
-        shapeshift: [FXC.pink, 10, 0.4, 10], duplication: [FXC.dupe, 12, 0.5, 12] }[power.id];
+        shapeshift: [FXC.pink, 10, 0.4, 10], duplication: [FXC.dupe, 12, 0.5, 12],
+        chrono: [0x4d7dff, 14, 0.5, 14], gravity: [0x8b3dff, 12, 0.5, 14], animation: [0x5fe04a, 12, 0.5, 12] }[power.id];
       if (L) this.atmos.flash(ch.pos.x, ch.altitude + 1.6, ch.pos.z, L[0], L[1], L[2], L[3]);
       if (power.id === 'teleport' || power.id === 'speed') this.atmos.kickFringe(0.03);
     }
@@ -1414,7 +1444,7 @@ export class Game {
       if (this.hunterFireCd <= 0) {
         const shooter = this.hunters.find((b) => {
           const d = b.ch.pos.distanceTo(pp);
-          return d > 4 && d < 30 && !b.ch.attacking;
+          return d > 4 && d < 30 && !b.ch.attacking && !b.held && !this.stop && !(b.allyUntil > this.time) && !(b.dazeUntil > this.time);
         });
         if (shooter) {
           this.hunterFireCd = rand(2.2, 3.5);
@@ -1533,7 +1563,9 @@ export class Game {
   backToMenu() {
     this.cancelTelekinesis(true);
     this.cancelSuper();
+    this.resetLiving(true);
     this.clearSpires();
+    this.world.clearSmashes();
     this.geysers.length = 0;
     for (const th of this.thrown) {
       if (th.kind === 'bot' && th.bot.ch.alive) { th.bot.held = false; th.bot.ch.altitude = 0; th.bot.ch.setHeld(false); }
@@ -1892,6 +1924,7 @@ export class Game {
     // (never negative: the first frame's timestamp can precede the loop's start)
     const dt = Math.max(0, Math.min(rawDt, 0.05)) * this.timescale * (performance.now() / 1000 < this.pauseUntil ? 0.05 : 1);
     this.time += dt;
+    this.rawDt = Math.max(0, Math.min(rawDt, 0.05));
 
     if (this.timescale < 1 && performance.now() / 1000 > this.slowmoUntil && this.state !== 'dying') {
       this.timescale = Math.min(1, this.timescale + rawDt * 2);
@@ -1902,7 +1935,9 @@ export class Game {
 
     // (the lobby is a studio: the city and everyone in it are put away and wait)
     const lobby = this.state === 'menu';
-    if (!lobby) for (const b of [...this.bots]) this.updateBot(b, dt);
+    // (turned, dazed, lofted, stopped...: powers2.js answers for those before the bot thinks for itself)
+    if (!lobby) for (const b of [...this.bots]) { b.allied = 0; if (!this.botOverride(b, dt)) this.updateBot(b, dt); }
+    const stopped = !!this.stop && !this.stop.releasing;     // Time Stop: nothing of theirs moves
     for (let i = this.pendingRespawns.length - 1; i >= 0 && !lobby; i--) {
       this.pendingRespawns[i] -= dt;
       if (this.pendingRespawns[i] <= 0) {
@@ -1916,10 +1951,10 @@ export class Game {
     }
 
     if (!lobby) this.collectibles.update(dt, this.time);
-    this.updateProjectiles(dt);
+    if (!stopped) this.updateProjectiles(dt);
     this.updateThrown(dt);
     this.processHits();
-    this.updateCorpses(dt);
+    if (!stopped) this.updateCorpses(dt);
     this.updateSpires(dt);
     this.fx.update(dt);
     this.energy.q = this.atmos.lite ? 0.6 : 1;
@@ -1934,6 +1969,8 @@ export class Game {
       this.updateSuper(dt);
       this.updateClones(dt);
       this.updateProps(dt);
+      this.updatePowers2(dt);
+      this.updateLiving(dt);
 
       // the director decides when your story ends
       const ev = this.director.update(dt);
@@ -1943,7 +1980,8 @@ export class Game {
       this.syncTotal();
       this.updateHunt(dt);
 
-      this.updateCameraPlay(dt, input);
+      // (Foresight's vision: the world all but stops, but the lens still moves at its own speed)
+      this.updateCameraPlay(this.fore?.phase === 'vision' ? this.rawDt : dt, input);
 
       // HUD
       const P = this.player, t = now();
@@ -1966,6 +2004,11 @@ export class Game {
         if (P.super?.id === 'shapeshift') buffs.push({ icon: 'shapeshift', label: 'driving' });
         else if (P.ch.propMesh) buffs.push({ icon: 'shapeshift', label: 'hidden' });
         if (P.tk) buffs.push({ icon: 'telekinesis', label: 'hold' });
+        if (this.stop && !this.stop.releasing) buffs.push({ icon: 'chrono', label: Math.max(1, Math.ceil(this.stop.until - this.time)) + 's' });
+        if (this.fore) buffs.push({ icon: 'chrono', label: 'foresight' });
+        const turned = this.bots.reduce((n, b) => n + (b.allyUntil > this.time ? 1 : 0), 0);
+        if (turned) buffs.push({ icon: 'hypnosis', label: '×' + turned });
+        if (this.living.length) buffs.push({ icon: 'animation', label: '×' + this.living.length });
         this.ui.setBuffs(buffs);
       }
     } else if (this.state === 'menu') {
@@ -2010,4 +2053,4 @@ export class Game {
 }
 
 // the larger systems live in their own files and are methods of Game
-Object.assign(Game.prototype, combatMethods, superMethods, propMethods, menuMethods, blockMethods);
+Object.assign(Game.prototype, combatMethods, superMethods, propMethods, menuMethods, blockMethods, power2Methods, livingMethods);

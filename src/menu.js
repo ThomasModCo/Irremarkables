@@ -20,6 +20,8 @@ import { FXC } from './fx.js';
 import { SFX } from './audio.js';
 import { Character } from './entities.js';
 import { rand, pick, clamp } from './utils.js';
+import { C2 } from './powers2.js';
+import { LivingProp } from './living.js';
 
 const lerp = (a, b, k) => a + (b - a) * k;
 const smooth = (x) => { const k = clamp(x, 0, 1); return k * k * (3 - 2 * k); };
@@ -253,6 +255,125 @@ const ACTS = {
       this.copies = null;
     },
   },
+  hypnosis: {
+    // the spiral opens under them, and the rings come off the spectacles at you
+    dur: 2.7, shot: 'portrait',
+    start(g, M, ch) {
+      ch.cast('hypnosis', true);
+      SFX.play('hypno', 0.5);
+      g.spiralDisc(M.pos.x, ch.groundY, M.pos.z, 5.5, 2.6);
+      g.energy.halo(M.pos.x, ch.groundY + 1.62, M.pos.z, { color: C2.hyp, size: 3.4, dur: 0.5, hdr: 1.8 });
+      g.atmos.flash(M.pos.x, ch.groundY + 1.7, M.pos.z, C2.hyp, 16, 0.6, 14);
+      this.n = 0;
+    },
+    tick(g, M, ch, t) {
+      if (t > 2.1) { if (!this.off) { this.off = true; ch.stopCast(); } return; }
+      if (t > this.n * 0.13) {
+        this.n++;
+        const a = ch.yaw + M.shotSide * 0.3, dx = Math.sin(a), dz = Math.cos(a);
+        g.sonicRing(M.pos.x + dx * 0.3, ch.groundY + 1.64, M.pos.z + dz * 0.3, dx, 0, dz, { r0: 0.08, r1: 1.1, speed: 5, life: 0.75, color: this.n % 2 ? C2.hyp : 0xffffff });
+      }
+    },
+    end(g, M, ch) { this.off = false; ch.stopCast(); },
+  },
+  sonic: {
+    dur: 2.1, shot: 'profile',
+    start(g, M, ch) { ch.cast('sonic', true); this.n = 0; },
+    tick(g, M, ch, t) {
+      if (t > 1.6) { if (!this.off) { this.off = true; ch.stopCast(); } return; }
+      if (t > this.n * 0.075) {
+        this.n++;
+        const dx = Math.sin(ch.yaw), dz = Math.cos(ch.yaw), y = ch.groundY + 1.56;
+        g.sonicRing(M.pos.x + dx * 0.4, y, M.pos.z + dz * 0.4, dx, 0, dz, { r0: 0.2, r1: 1.25, speed: 11, life: 0.62, color: this.n % 3 ? C2.sonic : 0xffffff });
+        if (this.n % 5 === 1) { SFX.play('sonic', 0.45); g.atmos.flash(M.pos.x + dx * 3, y, M.pos.z + dz * 3, C2.sonic, 10, 0.16, 12); }
+      }
+    },
+    end(g, M, ch) { this.off = false; ch.stopCast(); },
+  },
+  chrono: {
+    // a clock face across the floor, and the colour drains out of the room for a moment
+    dur: 2.7, shot: 'crane',
+    start(g, M, ch) {
+      ch.cast('chrono');
+      SFX.play('timestop', 0.5);
+      g.clockFace(M.pos.x, ch.groundY, M.pos.z, ch.yaw, 5.5, 2.0);
+      g.energy.dome(M.pos.x, ch.groundY, M.pos.z, { color: C2.chrono, radius: 9, dur: 0.6 });
+      g.energy.halo(M.pos.x, ch.groundY + 1.5, M.pos.z, { color: C2.chronoHot, size: 6, dur: 0.5, hdr: 1.9 });
+      g.atmos.flash(M.pos.x, ch.groundY + 2, M.pos.z, C2.chrono, 20, 0.7, 18);
+    },
+    tick(g, M, ch, t) { g.applyTint(0.85 * smooth(t / 0.35) * (1 - smooth((t - 1.8) / 0.7))); },
+    end(g) { g.applyTint(0); },
+  },
+  gravity: {
+    // something beside them falls upward, hangs, and is let go
+    dur: 3.0, shot: 'stage',
+    start(g, M, ch) {
+      ch.cast('gravity', true);
+      SFX.play('gravUp', 0.5);
+      const m = g.world.makePropMesh(pick(['bin', 'bench', 'hydrant']));
+      const a = M.yaw - M.shotSide * 0.8, x = M.pos.x + Math.sin(a) * 2.6, z = M.pos.z + Math.cos(a) * 2.6;
+      m.position.set(x, ch.groundY, z);
+      g.scene.add(m);
+      this.mesh = m; this.y0 = ch.groundY; this.vy = 0; this.down = false;
+      g.energy.pillar(x, z, { color: C2.grav, height: 6, width: 1.4, dur: 1.0, hdr: 1.5, y: ch.groundY });
+      g.fx.ring(x, z, { color: C2.grav, maxR: 3, dur: 0.45 });
+      g.energy.embers(x, ch.groundY + 0.3, z, { count: 12, color: C2.gravHot, speed: 3, life: 1.2, size: 0.12, lift: 7, up: 5, spread: 1 });
+    },
+    tick(g, M, ch, t, dt) {
+      const m = this.mesh; if (!m || this.down) return;
+      if (t < 1.7) {
+        const k = t < 0.9 ? smooth(t / 0.9) : 1;
+        m.position.y = this.y0 + 3.3 * k + Math.sin(t * 3) * 0.1 * k;
+        m.rotation.x += dt * 1.6; m.rotation.z += dt * 1.1;
+      } else {
+        if (!this.vy) { this.vy = -1; ch.stopCast(); g.energy.halo(m.position.x, m.position.y, m.position.z, { color: C2.gravHot, size: 2.6, dur: 0.25, hdr: 1.8 }); }
+        this.vy -= 36 * dt;
+        m.position.y += this.vy * dt;
+        if (m.position.y <= this.y0) {
+          m.position.y = this.y0; m.rotation.set(0, m.rotation.y, 0); this.down = true;
+          g.dustRing(m.position.x, m.position.z, FXC.dust, FXC.dustDeep, 10, 6, 1.6);
+          g.fx.ring(m.position.x, m.position.z, { color: C2.grav, maxR: 3.2, dur: 0.4 });
+          SFX.play('slam', 0.5);
+          g.fx.addShake(0.2);
+        }
+      }
+    },
+    end(g, M, ch) {
+      ch.stopCast();
+      if (this.mesh) { g.poof(this.mesh.position.x, this.mesh.position.y + 0.5, this.mesh.position.z, C2.grav, 0x4a1f9e, 6); g.scene.remove(this.mesh); this.mesh = null; }
+    },
+  },
+  animation: {
+    // the hydrant beside them wakes up, stretches its legs, throws a punch, and sits back down
+    dur: 4.0, shot: 'stage',
+    start(g, M, ch) {
+      ch.cast('animation');
+      const kind = pick(['hydrant', 'bin', 'mailbox']);
+      const lp = new LivingProp(g.world.makePropMesh(kind), kind, g.world.vcMat);
+      const a = M.yaw - M.shotSide * 0.75, x = M.pos.x + Math.sin(a) * 2.3, z = M.pos.z + Math.cos(a) * 2.3;
+      lp.pos.set(x, ch.groundY, z);
+      lp.yaw = M.yaw + M.shotSide * 0.5;
+      g.scene.add(lp.root);
+      this.lp = lp; this.hit = false;
+      SFX.play('wake', 0.6);
+      g.energy.bolt(M.pos.x, ch.groundY + 1.4, M.pos.z, x, ch.groundY + 0.7, z, { color: 0x5fe04a, width: 0.24, dur: 0.35, jag: 0.25 });
+      g.energy.halo(x, ch.groundY + 0.6, z, { color: 0x5fe04a, size: 2.6, dur: 0.35, hdr: 1.7 });
+      g.fx.ring(x, z, { color: 0x5fe04a, maxR: 2.6, dur: 0.4 });
+      g.fx.emit(x, ch.groundY + 0.7, z, { count: 8, shape: 'spark', color: 0x5fe04a, color2: 0xffffff, speed: 5, life: 0.5, size: 1.2, spin: 8 });
+    },
+    tick(g, M, ch, t, dt) {
+      const lp = this.lp; if (!lp) return;
+      lp.speed = t > 0.9 && t < 2.2 ? 7 : 0;                       // a jog on the spot
+      if (t > 2.5 && !this.hit) { this.hit = true; lp.atk = { t: 0, dur: 0.5, arm: 0 }; }
+      if (t > 3.3) lp.awake = false;
+      lp.pose(dt, g.time);
+    },
+    end(g) {
+      const lp = this.lp;
+      if (lp) { g.poof(lp.pos.x, lp.pos.y + 0.6, lp.pos.z, 0x5fe04a, 0x1f8a2e, 6); const m = lp.mesh; lp.dispose(); m.parent?.remove(m); }
+      this.lp = null;
+    },
+  },
   // ---- not powers: a little life between them ----
   pump: { dur: 2.1, start(g, M, ch) { ch.emote(); } },
   spar: {
@@ -461,13 +582,14 @@ export const menuMethods = {
       if (M.actT >= A.dur) { this.menuActEnd(); M.nextAct = t + rand(3.2, 5.5); }
     } else if (t >= M.nextAct && !ch.anim.over) {
       // their power, then a breather, then their power again
-      const id = M.lastAct === M.power.id ? pick(['pump', 'spar']) : M.power.id;
+      const id = M.lastAct === M.power.id || !ACTS[M.power.id] ? pick(['pump', 'spar']) : M.power.id;
       const A = ACTS[id];
       M.act = id; M.actT = 0; M.lastAct = id;
       if (A.shot && M.shot?.id !== A.shot) this.menuCut(A.shot, M.shotSide);          // the lens goes where the move can be seen
       A.start?.call(A, this, M, ch);
     }
     ch.update(dt, t);
+    this.p2Fx(dt);
 
     // ---- the lens
     M.shotT += dt;

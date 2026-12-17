@@ -18,6 +18,7 @@ import { makePillMesh, makePotionMesh, makeTokenParts, PILL_COLORS, POTION_COLOR
 import { FX } from '../../src/fx.js';
 import { BamText } from '../../src/bam.js';
 import { powerIcon } from '../../src/icons.js';
+import { LivingProp, LIVING } from '../../src/living.js';
 
 const V3 = THREE.Vector3;
 const rad = THREE.MathUtils.degToRad;
@@ -334,18 +335,26 @@ const CAPE_SPECS = { short: { rows: 6, len: 0.42 }, medium: { rows: 9, len: 0.7 
 const HAIR = {
   surfer: 'Surfer (swept, shoulder-length)', spiky: 'Spiky', bald: 'Bald', quiff: 'Quiff', flame: 'Living flame (animated)',
   mohawk: 'Mohawk', buzz: 'Buzz cut', sidepart: 'Side part', crew: 'Crew cut',
+  slick: 'Slicked back, widow\'s peak', pompadour: 'Pompadour', swoop: 'Swept back with side whiskers', tuft: 'Cropped with one tall curl',
 };
-const FACIAL = { goatee: 'Goatee', fullBeard: 'Full beard', stubbleGoatee: 'Stubble goatee' };
+const FACIAL = { goatee: 'Goatee', fullBeard: 'Full beard', stubbleGoatee: 'Stubble goatee', curlyMoustache: 'Curled moustache', handlebar: 'Handlebar moustache (ten past ten)' };
 const GEAR = {
   aviatorGoggles: 'Aviator goggles', speedShades: 'Wraparound speed shades', lightningBoots: 'Lightning boots (glowing)',
   facelessMask: 'Full faceless mask', robinMask: 'Domino mask', baneMask: 'Breathing mask', bandana: 'Bandana',
   xrayGoggles: 'X-ray goggles (glowing lenses)', sunglasses: 'Sunglasses',
+  topHat: 'Top hat', spiralSpecs: 'Spiral spectacles (the spirals turn)', headphones: 'Studio headphones', screamMouth: 'Wide-open shouting mouth',
+  speakerPads: 'Speaker shoulder pads', monocle: 'Monocle on a chain', gearPauldrons: 'Brass cog pauldrons', chestClock: 'Chest clock (the hands run)',
+  visorSlit: 'Slit visor', heavyBoots: 'Block boots with glowing soles', orbit: 'Orbiting ring and rocks (animated)',
+  toonEyes: 'Cartoon eyes and a red nose', bigGloves: 'Oversized white gloves', sneakers: 'Big red sneakers', windupKey: 'Wind-up key in the back (turns)',
 };
 const SUIT_DESC = {
   flight: 'Chevron flight suit', speed: 'Lightning-bolt sprint suit', invisibility: 'Panelled stealth suit',
   telekinesis: 'Tabard-and-cuffs cloak suit', pyro: 'Flame-licked suit', cryo: 'Quilted, fur-trimmed trapper suit',
   teleport: 'Seamed plate suit with a glowing chest core', xray: 'Circuit-traced suit', shapeshift: 'Banded suit',
   duplication: 'Tactical vest over a bodysuit',
+  hypnosis: 'Pinstriped tailcoat with a spiral on the chest and white gloves', sonic: 'Split red-and-black stage suit with a waveform across the chest',
+  chrono: 'Double-breasted navy coat with brass buttons and a dial belt', gravity: 'Starfield suit with an orange accretion ring round the middle',
+  animation: 'Dungarees over a striped shirt',
 };
 const HERO_BLURB = {
   flight: 'Athletic all-rounder in their early thirties: surfer hair, aviator goggles, royal-blue chevron flight suit and a short cape.',
@@ -358,6 +367,11 @@ const HERO_BLURB = {
   xray: 'Tall, long-limbed 33-year-old with a shaved head, stubble goatee and glowing x-ray goggles; black suit traced with neon-green circuitry, short cape.',
   shapeshift: 'Average-build 42-year-old with neat side-parted hair in a magenta banded suit with pink accents.',
   duplication: 'Broad-shouldered 29-year-old bruiser with a crew cut and sunglasses; orange tactical vest over a dark suit.',
+  hypnosis: 'Tall, thin stage mesmerist: top hat, slicked hair, curled moustache and round spectacles whose spirals never stop turning; purple pinstriped tailcoat, white gloves, medium cape.',
+  sonic: 'Barrel-chested front man who is always mid-shout: pompadour with a white streak, studio headphones, a wide-open mouth and a speaker on each shoulder; red-and-black stage suit with a waveform across the chest.',
+  chrono: 'Upright silver-haired timekeeper: swept-back hair, handlebar moustache set at ten past ten, monocle, brass cog pauldrons and a working clock on the chest; navy double-breasted coat, short cape.',
+  gravity: 'The heaviest hero on the roster: short, very wide and thick-waisted, bald, slit visor, block boots with glowing soles, and a tilted ring of light with rocks orbiting the head; starfield suit.',
+  animation: 'A living cartoon: big round eyes, red nose, one tall curl of orange hair, oversized white gloves, big red sneakers and a wind-up key turning between the shoulder blades; green dungarees over a striped shirt.',
 };
 const CLIP_GROUPS = {
   idle: ['idle_4', 'ninja_idle_3'],
@@ -378,11 +392,12 @@ const CLIP_GROUP_NAME = {
 // ---------------------------------------------------------------------------
 
 export const CATEGORIES = [
-  { id: 'heroes', name: 'Heroes', blurb: 'One playable archetype per superpower. Bots and the player use the same ten.' },
+  { id: 'heroes', name: 'Heroes', blurb: 'One playable archetype per superpower. Bots and the player use the same fifteen.' },
   { id: 'rig', name: 'Rig & cloth', blurb: 'The shared skeleton every hero is skinned to, and the simulated capes.' },
   { id: 'buildings', name: 'Buildings', blurb: 'Suburban houses and downtown towers, built per city block.' },
   { id: 'liftables', name: 'Liftable props', blurb: 'Props telekinesis can pick up and throw.' },
   { id: 'props', name: 'Street & yard props', blurb: 'Static dressing placed around lots and plazas.' },
+  { id: 'living', name: 'Living props', blurb: 'Street props brought to life by the Animation power: the same props with cartoon arms, legs in sneakers, and eyes.' },
   { id: 'environment', name: 'Environment', blurb: 'Whole blocks, ground tiles and the sky.' },
   { id: 'collectibles', name: 'Collectibles', blurb: 'Tokens, pills and potions that spawn around the player.' },
   { id: 'effects', name: 'Effects', blurb: 'Particles, rings, overlays and impact text.' },
@@ -712,6 +727,63 @@ for (const pr of PROPS) {
       const r = pr.make(vc);
       const g = geosGroup(Array.isArray(r) ? r : vc, world.vcMat);
       return { objs: [g], views: [{ key: 'hero', label: '3/4', az: 35, el: 20 }] };
+    },
+  });
+}
+
+// ---- living props (the Animation power) -----------------------------------
+const LIVING_INFO = {
+  hydrant: ['Living fire hydrant', 'The fire hydrant up on two legs, fists raised.'],
+  bin: ['Living trash bin', 'The trash bin with arms and legs; the lid stays on.'],
+  mailbox: ['Living mailbox', 'The mailbox on its post, with legs under the post and arms on the box.'],
+  bush: ['Living bush', 'The bush on short legs, eyes in the leaves.'],
+  bench: ['Living park bench', 'The bench carried on four legs (a pair at each end), with arms at the front.'],
+  tree: ['Living tree', 'The small tree: legs under the trunk, arms and eyes on the trunk below the canopy.'],
+  lamppost: ['Living street lamp', 'The street lamp: all pole, with arms and eyes at shoulder height.'],
+  car: ['Living car', 'The parked car on four legs, arms by the front wheels, eyes on the windscreen.'],
+};
+for (const kind of Object.keys(LIVING)) {
+  const K = LIVING[kind], [name, desc] = LIVING_INFO[kind];
+  add({
+    id: `living-${kind}`, name, category: 'living', sub: 'Animation power', tags: ['living', 'animation', kind, 'sneakers', 'limbs', 'ally'],
+    desc: desc + ' Woken by the Animation power (one as a sidekick on the power button, every prop nearby on the finisher); it runs, punches and grabs, then folds its limbs away and is an ordinary prop again.',
+    sizeNote: 'Standing, limbs out; the prop body is the standard prop, raised on the legs',
+    variants: 'The prop body takes whatever colourway the prop on the street had. Limbs are always the same: black rubber-hose arms and legs, white gloves, red sneakers with white soles, toe caps and laces, white eyes with a black scowl.',
+    notes: [
+      'The body is the unchanged prop mesh (the reference to reskin is the matching entry under Liftable props / Street & yard props). Only the limbs and face are new.',
+      'Limbs are separate rigid pieces on pivots, posed in code (no skeleton, no clips): per leg a hip and a knee (the shin, sock and sneaker are one piece), per arm a shoulder and an elbow (the forearm, cuff and glove are one piece), plus whites, pupils and brows.',
+      'A reskin can replace any piece as long as its pivot stays put: thigh and upper arm hang down from their origin; shin and forearm hang down from the knee / elbow at the end of them; the sneaker points along +Z.',
+      'Where the limbs attach is measured on the mesh when it wakes (shoulders and eyes are found on its surface at the heights below), so a reshaped prop still gets them in the right place.',
+      'Animations, all procedural: sprout (limbs and eyes grow out with an overshoot, the body rises on the legs), idle bounce, run cycle (legs, pumping arms, lean, bob), punch (wind-up, throw, recover), grab (both arms forward), flinch (squash), blink, fold away.',
+      kind === 'car' || kind === 'bench' ? 'A long prop: it gets a pair of legs at each end and gallops (the pairs are half a stride apart).' : 'Two legs, half a stride apart.',
+    ],
+    source: [{ file: 'src/living.js', symbol: 'LivingProp' }, { file: 'src/living.js', symbol: 'LIVING' }, { file: 'src/world.js', symbol: 'propGeos' }],
+    rows: [
+      ['Leg length', `${K.leg} m`], ['Arm length', `${K.arm} m`],
+      ['Shoulder height', `${Math.round(K.shY * 100)}% of the prop's height${K.maxSh ? ` (at most ${K.maxSh} m)` : ''}`],
+      ['Eye height', `${Math.round(K.eyeY * 100)}% of the prop's height${K.maxEye ? ` (at most ${K.maxEye} m)` : ''}`],
+      ['Eye size', `${K.eye} m`],
+      ['In a fight', `runs at ${K.speed} m/s · ${K.hit} damage a punch · takes ${K.hp} blows before it goes back to sleep`],
+    ],
+    swatches: [{ label: 'Limbs', items: [['Rubber hose', 0x1d1b24], ['Sneaker', 0xe8413c], ['Glove, sole, eyes', 0xffffff]] }],
+    async build() {
+      const mk = (run, ph, punch) => {
+        const lp = new LivingProp(world.makePropMesh(kind), kind, world.vcMat).still(run, ph);
+        if (punch) { lp.atk = { t: 0, dur: 0.5, arm: 1 }; lp.pose(0.26, 0); }
+        return lp.root;
+      };
+      const roots = [mk(0, 0), mk(1, 1.15), mk(0, 0, true)];
+      const show = (i) => roots.forEach((r, k) => { r.visible = k === i; });
+      const subj = roots.map((r, i) => { show(i); return subjectOf([r]); });
+      show(0);
+      const view = (i, key, label, az, el) => ({ key, label, az, el, prepare: () => show(i), subject: () => subj[i], after: () => show(0) });
+      return {
+        objs: roots, subject: subj[0], measure: [roots[0]],
+        views: [
+          view(0, 'hero', 'Standing, 3/4 front', 30, 14), view(0, 'front', 'Front', 0, 6), view(0, 'side', 'Side', 90, 6), view(0, 'back', 'Back', 180, 10),
+          view(1, 'run', 'Run cycle (mid-stride)', 65, 10), view(2, 'punch', 'Punch (the throw)', 55, 10),
+        ],
+      };
     },
   });
 }

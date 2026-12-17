@@ -45,6 +45,8 @@ class Builder {
   }
   tri(a, b, c) { this.idx.push(a, b, c); }
   quad(a, b, c, d) { this.idx.push(a, b, c, a, c, d); }
+  // (tubes and spheres are wound so their faces look outward: the toon pass's
+  // back-face ink hull and front-face lighting both depend on it)
 
   tube({ from, to, rings, segs, radius, bump, color, weights, frame, closeStart = false, closeEnd = false }) {
     const axis = to.clone().sub(from);
@@ -71,17 +73,17 @@ class Builder {
         const b = start + i * segs + (j + 1) % segs;
         const c = start + (i + 1) * segs + (j + 1) % segs;
         const d = start + (i + 1) * segs + j;
-        this.quad(a, b, c, d);
+        this.quad(a, d, c, b);
       }
     }
     if (closeStart) {
       const cv = this.vertex(centers[0], color(0, 0), weights(0));
-      for (let j = 0; j < segs; j++) this.tri(cv, start + (j + 1) % segs, start + j);
+      for (let j = 0; j < segs; j++) this.tri(cv, start + j, start + (j + 1) % segs);
     }
     if (closeEnd) {
       const base = start + (rings - 1) * segs;
       const cv = this.vertex(centers[rings - 1], color(1, 0), weights(1));
-      for (let j = 0; j < segs; j++) this.tri(cv, base + j, base + (j + 1) % segs);
+      for (let j = 0; j < segs; j++) this.tri(cv, base + (j + 1) % segs, base + j);
     }
   }
 
@@ -108,8 +110,8 @@ class Builder {
       for (let ix = 0; ix < wSeg; ix++) {
         const a = grid[iy][ix], b = grid[iy][ix + 1], c = grid[iy + 1][ix + 1], d = grid[iy + 1][ix];
         if (a < 0 || b < 0 || c < 0 || d < 0) continue;
-        if (iy !== 0) this.tri(a, b, d);
-        if (iy !== hSeg - 1) this.tri(b, c, d);
+        if (iy !== 0) this.tri(a, d, b);
+        if (iy !== hSeg - 1) this.tri(b, d, c);
       }
     }
     return start;
@@ -401,6 +403,59 @@ export function buildRig(arch, P, { faceless = false } = {}) {
     });
   }
 
+  // ---- gear worn on the body: gloves, shoes, shoulders ----
+  const wears = (k) => arch.gear.includes(k);
+  for (const S of ['L', 'R']) {
+    const side = S === 'L' ? 1 : -1;
+    const sh = W(MX[S].arm), el = W(MX[S].foreArm), wr = W(MX[S].hand), an = W(MX[S].foot), toe = W(MX[S].toeEnd);
+    const out = wr.clone().sub(el).normalize();
+    if (wears('bigGloves')) {
+      // cartoon gloves: a fat white mitt, a thumb, a rolled cuff
+      const white = new THREE.Color(0xffffff), hw = [[MX[S].hand, 1]];
+      B.sphere({ center: wr.clone().addScaledVector(out, 0.052 * H), radii: new THREE.Vector3(0.06 * H, 0.042 * H, 0.052 * H), wSeg: 12, hSeg: 8, color: white, weights: hw });
+      B.sphere({ center: wr.clone().addScaledVector(out, 0.03 * H).add(new THREE.Vector3(0, 0.006 * H, 0.05 * H)), radii: new THREE.Vector3(0.022 * H, 0.02 * H, 0.03 * H), wSeg: 8, hSeg: 6, color: white, weights: hw });
+      B.sphere({ center: wr.clone(), radii: new THREE.Vector3(0.02 * H, 0.046 * H, 0.05 * H), wSeg: 10, hSeg: 6, color: white, weights: hw });
+    }
+    if (wears('sneakers') || wears('heavyBoots')) {
+      const fw = [[MX[S].foot, 1]], tw = [[MX[S].foot, 0.4], [MX[S].toe, 0.6]];
+      const mid = new THREE.Vector3((an.x + toe.x) / 2, toe.y + 0.034 * H, (an.z + toe.z) / 2 + 0.004 * H);
+      const len = Math.abs(toe.z - an.z) + 0.085 * H;
+      if (wears('heavyBoots')) {
+        // blocks of boot with a glowing sole: this one does not get knocked over
+        B.box({ center: mid.clone().add(new THREE.Vector3(0, 0.012 * H, 0)), size: new THREE.Vector3(0.094 * H, 0.085 * H, len), color: P.secondary, weights: fw });
+        B.box({ center: new THREE.Vector3(mid.x, toe.y + 0.012 * H, mid.z), size: new THREE.Vector3(0.104 * H, 0.024 * H, len + 0.012 * H), color: P.accent, weights: fw });
+        B.box({ center: new THREE.Vector3(an.x, an.y + 0.035 * H, an.z), size: new THREE.Vector3(0.1 * H, 0.03 * H, 0.1 * H), color: P.accent, weights: [[MX[S].leg, 1]] });
+      } else {
+        // big red sneakers, white toe cap and sole, laces (the living props wear the same pair)
+        const white = new THREE.Color(0xffffff);
+        B.sphere({ center: mid, radii: new THREE.Vector3(0.05 * H, 0.042 * H, len * 0.5), wSeg: 12, hSeg: 8, color: P.accent, weights: fw });
+        B.sphere({ center: new THREE.Vector3(toe.x, toe.y + 0.03 * H, toe.z + 0.012 * H), radii: new THREE.Vector3(0.047 * H, 0.034 * H, 0.04 * H), wSeg: 10, hSeg: 7, color: white, weights: tw });
+        B.box({ center: new THREE.Vector3(mid.x, toe.y + 0.008 * H, mid.z), size: new THREE.Vector3(0.094 * H, 0.016 * H, len * 1.02), color: white, weights: fw });
+        for (let i = 0; i < 3; i++) B.box({ center: new THREE.Vector3(mid.x, mid.y + 0.04 * H, mid.z - 0.01 * H + i * 0.022 * H), size: new THREE.Vector3(0.05 * H, 0.005 * H, 0.008 * H), color: white, weights: fw });
+      }
+    }
+    if (wears('gearPauldrons') || wears('speakerPads')) {
+      const aw = [[MX[S].arm, 0.6], [MX[S].shoulder, 0.4]];
+      const c = sh.clone().add(new THREE.Vector3(side * 0.01 * H, 0.036 * H, 0));
+      if (wears('gearPauldrons')) {
+        // a brass cog lying on each shoulder
+        B.sphere({ center: c, radii: new THREE.Vector3(0.06 * H, 0.02 * H, 0.06 * H), wSeg: 12, hSeg: 6, color: P.accent, weights: aw });
+        for (let i = 0; i < 8; i++) {
+          const a = (i / 8) * TAU;
+          B.box({ center: c.clone().add(new THREE.Vector3(Math.cos(a) * 0.062 * H, 0, Math.sin(a) * 0.062 * H)), size: new THREE.Vector3(0.022 * H, 0.022 * H, 0.016 * H), color: P.accent, weights: aw,
+            rot: new THREE.Quaternion().setFromEuler(new THREE.Euler(0, -a, 0)) });
+        }
+        B.sphere({ center: c.clone().add(new THREE.Vector3(0, 0.012 * H, 0)), radii: new THREE.Vector3(0.022 * H, 0.014 * H, 0.022 * H), wSeg: 8, hSeg: 5, color: P.secondary, weights: aw });
+      } else {
+        // a speaker on each shoulder, cones facing forward
+        const dark = new THREE.Color(0x121016);
+        B.sphere({ center: c.clone().add(new THREE.Vector3(0, 0.01 * H, 0)), radii: new THREE.Vector3(0.062 * H, 0.05 * H, 0.05 * H), wSeg: 12, hSeg: 8, color: dark, weights: aw });
+        B.sphere({ center: c.clone().add(new THREE.Vector3(0, 0.012 * H, 0.036 * H)), radii: new THREE.Vector3(0.04 * H, 0.036 * H, 0.02 * H), wSeg: 12, hSeg: 6, color: P.accent, weights: aw });
+        B.sphere({ center: c.clone().add(new THREE.Vector3(0, 0.012 * H, 0.05 * H)), radii: new THREE.Vector3(0.018 * H, 0.016 * H, 0.012 * H), wSeg: 8, hSeg: 5, color: dark, weights: aw });
+      }
+    }
+  }
+
   // ---- chest emblem + gear ----
   addEmblem(B, arch, P, spine2P.y + 0.02 * H, rzP(0.72), H, MX.spine2);
   for (const g of arch.gear) addGear(B, g, P, hc, hr, H, headW);
@@ -419,6 +474,20 @@ export function buildRig(arch, P, { faceless = false } = {}) {
   const headLocal = headBone.worldToLocal(hc.clone());
   if (arch.hair === 'flame') extras.push(makeFlameHair(headBone, headLocal, hr, H));
   if (arch.gear.includes('xrayGoggles')) extras.push(makeGlowLenses(headBone, headLocal, hr, H, P.glow));
+  // (bone-local mounts for the moving parts: a group at a world point, axes squared to the world at bind)
+  const mount = (bone, x, y, z) => {
+    const g = new THREE.Group();
+    g.position.copy(bone.worldToLocal(new THREE.Vector3(x, y, z)));
+    g.quaternion.copy(bone.getWorldQuaternion(new THREE.Quaternion()).invert());
+    bone.add(g);
+    return g;
+  };
+  const chestBone = bones[MX.spine2];
+  if (wears('spiralSpecs')) extras.push(makeSpiralEyes(mount(headBone, hc.x, hc.y + 0.012 * H, hc.z + hr.z * 0.95 + 0.014 * H), H, P.glow));
+  if (wears('chestClock')) extras.push(makeChestClock(mount(chestBone, 0, spine2P.y + 0.07 * H, rzP(0.72) + 0.031 * H), H, P));
+  if (wears('spiralSpecs')) extras.push(makeSpiralDisc(mount(chestBone, 0, spine2P.y + 0.07 * H, rzP(0.72) + 0.025 * H), H, P.glow));
+  if (wears('orbit')) extras.push(makeOrbit(mount(headBone, hc.x, hc.y + 0.01 * H, hc.z), H, P));
+  if (wears('windupKey')) extras.push(makeWindupKey(mount(chestBone, 0, spine2P.y + 0.02 * H, -rzP(0.72) * 0.7), H, P));
   if (arch.gear.includes('lightningBoots')) {
     for (const S of ['L', 'R']) extras.push(makeBootGlow(bones[MX[S].leg], W(MX[S].leg).distanceTo(W(MX[S].foot)), H, P.glow));
   }
@@ -504,6 +573,33 @@ function addHair(B, style, P, hc, hr, H, w) {
     case 'crew':
       cap(0.15, 0.035, { flatTop: true });
       break;
+    case 'slick':
+      // combed flat and back, with a widow's peak
+      cap(-0.12, 0.035, { fringe: 0.62, displace: (n) => 0.03 * clamp01(-n.z) });
+      B.cone({ center: hc.clone().add(new THREE.Vector3(0, hr.y * 0.62, hr.z * 0.86)), radius: 0.016 * H, height: 0.04 * H, color: col, weights: w,
+        rot: new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI * 0.9, 0, 0)), segs: 5 });
+      break;
+    case 'pompadour':
+      // a rockabilly roll piled up over the forehead
+      cap(-0.08, 0.05, { fringe: 0.5 });
+      B.sphere({ center: hc.clone().add(new THREE.Vector3(0, hr.y * 1.02, hr.z * 0.42)), radii: new THREE.Vector3(0.05 * H, 0.04 * H, 0.062 * H), wSeg: 12, hSeg: 8, color: col, weights: w });
+      B.sphere({ center: hc.clone().add(new THREE.Vector3(0, hr.y * 1.12, hr.z * 0.05)), radii: new THREE.Vector3(0.042 * H, 0.03 * H, 0.05 * H), wSeg: 10, hSeg: 7, color: col, weights: w });
+      if (P.hairStreak) B.sphere({ center: hc.clone().add(new THREE.Vector3(0.012 * H, hr.y * 1.08, hr.z * 0.5)), radii: new THREE.Vector3(0.016 * H, 0.038 * H, 0.06 * H), wSeg: 8, hSeg: 6, color: P.hairStreak, weights: w });
+      break;
+    case 'swoop':
+      // silver, swept straight back, with side whiskers
+      cap(-0.1, 0.05, { fringe: 0.55, displace: (n) => 0.07 * clamp01(-n.z + 0.2) * clamp01(n.y + 0.3) });
+      for (const s of [-1, 1]) B.sphere({ center: hc.clone().add(new THREE.Vector3(s * hr.x * 0.95, -0.01 * H, -hr.z * 0.2)), radii: new THREE.Vector3(0.014 * H, 0.04 * H, 0.03 * H), wSeg: 8, hSeg: 6, color: col, weights: w });
+      break;
+    case 'tuft':
+      // cropped, with one tall curl like a pencil stroke
+      cap(0.2, 0.03);
+      for (let i = 0; i < 4; i++) {
+        const k = i / 3;
+        B.sphere({ center: hc.clone().add(new THREE.Vector3(Math.sin(k * 2.2) * 0.022 * H, hr.y * (1.0 + 0.42 * k), 0.012 * H + Math.cos(k * 2.6) * 0.016 * H)),
+          radii: new THREE.Vector3(0.02 * H * (1 - 0.5 * k), 0.026 * H, 0.02 * H * (1 - 0.5 * k)), wSeg: 8, hSeg: 6, color: col, weights: w });
+      }
+      break;
     default:
       break;
   }
@@ -521,6 +617,15 @@ function addFacialHair(B, style, P, hc, hr, H, w) {
       filter: (n) => n.y < -0.28 && n.z > -0.1 && !(n.z > 0.75 && n.y > -0.5),
       displace: (n) => 0.06 * Math.sin(n.x * 15) * Math.sin(n.y * 12) + 0.1 * clamp01(-n.y - 0.6),
     });
+  } else if (style === 'curlyMoustache' || style === 'handlebar') {
+    // two bars out from under the nose: nearly level and curled (the mesmerist),
+    // or cocked up like clock hands at ten past ten (the timekeeper)
+    const hb = style === 'handlebar', c = hb ? P.hair.clone() : col;
+    for (const s of [-1, 1]) {
+      B.box({ center: hc.clone().add(new THREE.Vector3(s * 0.022 * H, -0.034 * H, hr.z * 0.98)), size: new THREE.Vector3(0.04 * H, 0.009 * H, 0.01 * H), color: c, weights: w,
+        rot: new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, s * (hb ? 0.5 : 0.18))) });
+      B.sphere({ center: hc.clone().add(new THREE.Vector3(s * 0.046 * H, (hb ? -0.018 : -0.026) * H, hr.z * 0.9)), radii: new THREE.Vector3(0.008 * H, 0.01 * H, 0.008 * H), wSeg: 6, hSeg: 5, color: c, weights: w });
+    }
   }
 }
 
@@ -590,6 +695,61 @@ function addGear(B, kind, P, hc, hr, H, w) {
         B.sphere({ center: at(s * 0.03 * H, 0.012 * H, hr.z * 0.97), radii: new THREE.Vector3(0.024 * H, 0.024 * H, 0.014 * H), wSeg: 12, hSeg: 6, color: new THREE.Color(0x2a2f2a), weights: w });
       }
       break;
+    case 'topHat': {
+      const hat = new THREE.Color(0x17101f), yb = hc.y + hr.y * 0.72;
+      const vert = { u: new THREE.Vector3(1, 0, 0), v: new THREE.Vector3(0, 0, 1) };
+      B.tube({ from: new THREE.Vector3(hc.x, yb, hc.z), to: new THREE.Vector3(hc.x, yb + 0.012 * H, hc.z), rings: 2, segs: 20, frame: vert,
+        radius: () => ({ rx: hr.x * 1.62, rz: hr.z * 1.62 }), color: () => hat, weights: () => w, closeStart: true, closeEnd: true });   // brim
+      B.tube({ from: new THREE.Vector3(hc.x, yb + 0.01 * H, hc.z), to: new THREE.Vector3(hc.x, yb + 0.17 * H, hc.z), rings: 6, segs: 20, frame: vert,
+        radius: (t) => ({ rx: hr.x * (0.98 + 0.12 * t), rz: hr.z * (0.98 + 0.12 * t) }), color: (t) => (t < 0.22 ? P.accent : hat), weights: () => w, closeEnd: true });   // crown and band
+      break;
+    }
+    case 'spiralSpecs':
+      // round dark frames; the turning spirals themselves are separate (makeSpiralEyes)
+      for (const s of [-1, 1]) B.sphere({ center: at(s * 0.031 * H, 0.012 * H, hr.z * 0.95), radii: new THREE.Vector3(0.03 * H, 0.03 * H, 0.012 * H), wSeg: 14, hSeg: 6, color: dark, weights: w });
+      B.box({ center: at(0, 0.014 * H, hr.z * 0.99), size: new THREE.Vector3(0.02 * H, 0.006 * H, 0.008 * H), color: dark, weights: w });
+      break;
+    case 'headphones': {
+      const band = new THREE.Color(0x1b1b22);
+      for (const [dx, dy, rz] of [[0, 1.06, 0], [-0.62, 0.88, 0.75], [0.62, 0.88, -0.75]]) {
+        B.box({ center: at(dx * hr.x, dy * hr.y, -0.006 * H), size: new THREE.Vector3(hr.x * 0.95, 0.012 * H, 0.026 * H), color: band, weights: w,
+          rot: new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, rz)) });
+      }
+      for (const s of [-1, 1]) {
+        B.sphere({ center: at(s * hr.x * 1.1, 0.004 * H, -0.004 * H), radii: new THREE.Vector3(0.024 * H, 0.046 * H, 0.046 * H), wSeg: 10, hSeg: 8, color: band, weights: w });
+        B.sphere({ center: at(s * hr.x * 1.32, 0.004 * H, -0.004 * H), radii: new THREE.Vector3(0.008 * H, 0.028 * H, 0.028 * H), wSeg: 10, hSeg: 6, color: P.primary, weights: w });
+      }
+      break;
+    }
+    case 'screamMouth': {
+      // permanently mid-shout: a dark open mouth, two rows of teeth, a tongue
+      const z = hr.z * 0.93, white = new THREE.Color(0xfafafa);
+      B.box({ center: at(0, -0.05 * H, z), size: new THREE.Vector3(0.062 * H, 0.05 * H, 0.016 * H), color: new THREE.Color(0x1a0a10), weights: w });
+      B.box({ center: at(0, -0.03 * H, z + 0.006 * H), size: new THREE.Vector3(0.054 * H, 0.01 * H, 0.012 * H), color: white, weights: w });
+      B.box({ center: at(0, -0.07 * H, z + 0.006 * H), size: new THREE.Vector3(0.048 * H, 0.008 * H, 0.012 * H), color: white, weights: w });
+      B.sphere({ center: at(0, -0.058 * H, z + 0.004 * H), radii: new THREE.Vector3(0.018 * H, 0.008 * H, 0.008 * H), wSeg: 8, hSeg: 5, color: new THREE.Color(0xe8506a), weights: w });
+      break;
+    }
+    case 'monocle': {
+      const c = at(0.03 * H, 0.012 * H, hr.z * 0.96);
+      B.sphere({ center: c, radii: new THREE.Vector3(0.027 * H, 0.027 * H, 0.008 * H), wSeg: 14, hSeg: 6, color: P.accent, weights: w });
+      B.sphere({ center: c.clone().add(new THREE.Vector3(0, 0, 0.004 * H)), radii: new THREE.Vector3(0.02 * H, 0.02 * H, 0.007 * H), wSeg: 12, hSeg: 6, color: new THREE.Color(0xcfe6ff), weights: w });
+      B.box({ center: at(0.052 * H, -0.03 * H, hr.z * 0.8), size: new THREE.Vector3(0.004 * H, 0.07 * H, 0.004 * H), color: P.accent, weights: w,
+        rot: new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, -0.3)) });   // its chain
+      break;
+    }
+    case 'visorSlit':
+      strap(eyeY, 0.034 * H, new THREE.Color(0x0c0918));
+      B.box({ center: at(0, 0.012 * H, hr.z * 1.07), size: new THREE.Vector3(0.094 * H, 0.008 * H, 0.006 * H), color: P.accent, weights: w });
+      break;
+    case 'toonEyes':
+      // big cartoon eyes and a round red nose
+      for (const s of [-1, 1]) {
+        B.sphere({ center: at(s * 0.026 * H, 0.016 * H, hr.z * 0.9), radii: new THREE.Vector3(0.022 * H, 0.03 * H, 0.014 * H), wSeg: 12, hSeg: 8, color: new THREE.Color(0xffffff), weights: w });
+        B.sphere({ center: at(s * 0.022 * H, 0.01 * H, hr.z * 0.9 + 0.012 * H), radii: new THREE.Vector3(0.008 * H, 0.012 * H, 0.006 * H), wSeg: 8, hSeg: 6, color: dark, weights: w });
+      }
+      B.sphere({ center: at(0, -0.012 * H, hr.z * 1.06), radii: new THREE.Vector3(0.014 * H, 0.011 * H, 0.012 * H), wSeg: 8, hSeg: 6, color: P.accent, weights: w });
+      break;
     case 'sunglasses':
       B.box({ center: at(0, 0.012 * H, hr.z * 0.96), size: new THREE.Vector3(0.096 * H, 0.022 * H, 0.012 * H), color: dark, weights: w });
       for (const s of [-1, 1]) B.box({ center: at(s * hr.x * 0.96, 0.016 * H, hr.z * 0.3), size: new THREE.Vector3(0.005 * H, 0.006 * H, hr.z * 1.3), color: dark, weights: w });
@@ -624,6 +784,16 @@ function addEmblem(B, arch, P, chestY, rzChest, H, boneName) {
     case 'xray': B.sphere({ center: new THREE.Vector3(0, y, z), radii: new THREE.Vector3(0.028 * H, 0.014 * H, 0.005 * H), wSeg: 12, hSeg: 6, color: c, weights: w }); break;
     case 'shapeshift': box(0, 0, 0.028 * H, 0.028 * H, Math.PI / 4); break;
     case 'duplication': box(-0.014 * H, 0, 0.012 * H, 0.04 * H); box(0.014 * H, 0, 0.012 * H, 0.04 * H); break;
+    // the brass case of the chest clock (its face and hands are makeChestClock)
+    case 'chrono':
+      B.sphere({ center: new THREE.Vector3(0, y, z + 0.006 * H), radii: new THREE.Vector3(0.058 * H, 0.058 * H, 0.007 * H), wSeg: 16, hSeg: 6, color: c, weights: w });
+      // and the coat's two rows of brass buttons under it
+      for (const sx of [-1, 1]) for (let i = 0; i < 3; i++) {
+        B.sphere({ center: new THREE.Vector3(sx * 0.03 * H, y - 0.085 * H - i * 0.04 * H, z - (0.004 + i * 0.004) * H), radii: new THREE.Vector3(0.011 * H, 0.011 * H, 0.007 * H), wSeg: 8, hSeg: 5, color: c, weights: w });
+      }
+      break;
+    // the plate the mesmerist's chest spiral turns on
+    case 'hypnosis': B.sphere({ center: new THREE.Vector3(0, y, z), radii: new THREE.Vector3(0.066 * H, 0.066 * H, 0.007 * H), wSeg: 16, hSeg: 6, color: c, weights: w }); break;
     default: break;
   }
 }
@@ -684,5 +854,107 @@ function makeBootGlow(shinBone, shinLen, H, glow) {
     g.add(m);
   }
   shinBone.add(g);
+  return g;
+}
+
+// the mesmerist's spectacles: two spirals that never stop turning
+let SPIRAL_TEX = null;
+function spiralTexture() {
+  if (SPIRAL_TEX) return SPIRAL_TEX;
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const g = c.getContext('2d');
+  g.fillStyle = '#1a0a24'; g.fillRect(0, 0, 64, 64);
+  g.strokeStyle = '#ffffff'; g.lineWidth = 5; g.lineCap = 'round';
+  g.beginPath();
+  for (let i = 0; i <= 140; i++) { const a = i * 0.16, r = 1.5 + i * 0.2; g[i ? 'lineTo' : 'moveTo'](32 + Math.cos(a) * r, 32 + Math.sin(a) * r); }
+  g.stroke();
+  SPIRAL_TEX = new THREE.CanvasTexture(c);
+  SPIRAL_TEX.colorSpace = THREE.SRGBColorSpace;
+  return SPIRAL_TEX;
+}
+function makeSpiralEyes(g, H, glow) {
+  const mat = new THREE.MeshBasicMaterial({ map: spiralTexture(), color: new THREE.Color(glow).lerp(new THREE.Color(0xffffff), 0.25) });
+  const eyes = [];
+  for (const s of [-1, 1]) {
+    const m = new THREE.Mesh(new THREE.CircleGeometry(0.024 * H, 16), mat);
+    m.position.set(s * 0.031 * H, 0, 0);
+    g.add(m); eyes.push(m);
+  }
+  g.userData.animate = (t) => { eyes[0].rotation.z = -t * 5; eyes[1].rotation.z = t * 5; };
+  return g;
+}
+
+function makeSpiralDisc(g, H, glow) {
+  const m = new THREE.Mesh(new THREE.CircleGeometry(0.058 * H, 24), new THREE.MeshBasicMaterial({ map: spiralTexture(), color: new THREE.Color(glow).lerp(new THREE.Color(0xffffff), 0.25) }));
+  g.add(m);
+  g.userData.animate = (t) => { m.rotation.z = -t * 2.4; };
+  return g;
+}
+
+// the timekeeper's chest: a clock face whose hands really go round
+function makeChestClock(g, H, P) {
+  const face = new THREE.Mesh(new THREE.CircleGeometry(0.048 * H, 24), new THREE.MeshBasicMaterial({ color: 0xfff3d0 }));
+  g.add(face);
+  const ink = new THREE.MeshBasicMaterial({ color: 0x14121c });
+  for (let i = 0; i < 12; i++) {
+    const tick = new THREE.Mesh(new THREE.PlaneGeometry(0.004 * H, (i % 3 ? 0.006 : 0.012) * H), ink);
+    const a = (i / 12) * TAU;
+    tick.position.set(Math.sin(a) * 0.04 * H, Math.cos(a) * 0.04 * H, 0.0006 * H);
+    tick.rotation.z = -a;
+    g.add(tick);
+  }
+  const hand = (len, wid, col) => {
+    const piv = new THREE.Group();
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(wid * H, len * H), new THREE.MeshBasicMaterial({ color: col }));
+    m.position.y = len * H * 0.42;
+    piv.add(m); piv.position.z = 0.0012 * H;
+    g.add(piv);
+    return piv;
+  };
+  const minute = hand(0.04, 0.005, 0x14121c), hour = hand(0.026, 0.007, P.glow);
+  g.userData.animate = (t) => { minute.rotation.z = -t * 2.6; hour.rotation.z = -t * 0.22; };
+  return g;
+}
+
+// the heavyweight's own gravity: a tilted ring of light round the head, and rocks riding it
+function makeOrbit(g, H, P) {
+  const tilt = new THREE.Group();
+  tilt.rotation.set(Math.PI / 2 + 0.38, 0.2, 0);
+  g.add(tilt);
+  const R = 0.16 * H;
+  tilt.add(new THREE.Mesh(new THREE.TorusGeometry(R, 0.006 * H, 6, 40), new THREE.MeshBasicMaterial({ color: P.accent })));
+  const spin = new THREE.Group();
+  tilt.add(spin);
+  const rock = new THREE.MeshStandardMaterial({ color: 0x5a5276, flatShading: true, roughness: 0.9 });
+  const rocks = [];
+  for (let i = 0; i < 4; i++) {
+    const m = new THREE.Mesh(new THREE.IcosahedronGeometry((0.022 + 0.012 * ((i * 7) % 3) / 2) * H, 0), rock);
+    const a = (i / 4) * TAU + i * 0.4;
+    m.position.set(Math.cos(a) * R, Math.sin(a) * R, 0);
+    spin.add(m); rocks.push(m);
+  }
+  g.userData.animate = (t) => {
+    spin.rotation.z = t * 1.5;
+    for (let i = 0; i < rocks.length; i++) { rocks[i].rotation.x = t * (1 + i * 0.4); rocks[i].rotation.y = t * 0.7; }
+  };
+  return g;
+}
+
+// the animator's wind-up key, turning between the shoulder blades
+function makeWindupKey(g, H, P) {
+  const brass = new THREE.MeshStandardMaterial({ color: 0xe0b04a, roughness: 0.5, metalness: 0.1 });
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.011 * H, 0.011 * H, 0.08 * H, 8), brass);
+  shaft.rotation.x = Math.PI / 2; shaft.position.z = -0.02 * H;
+  g.add(shaft);
+  const handle = new THREE.Group();
+  handle.position.z = -0.062 * H;
+  for (const s of [-1, 1]) {
+    const loop = new THREE.Mesh(new THREE.TorusGeometry(0.02 * H, 0.008 * H, 6, 14), brass);
+    loop.position.x = s * 0.026 * H;
+    handle.add(loop);
+  }
+  g.add(handle);
+  g.userData.animate = (t) => { handle.rotation.z = t * 2.2; };
+  void P;
   return g;
 }

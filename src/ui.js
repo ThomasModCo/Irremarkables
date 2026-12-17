@@ -271,6 +271,7 @@ export class UI {
     this.isTouch = isTouch;
     $('keys-hint').style.display = isTouch && !this.padOn ? 'none' : '';
     $('attack-btn').style.display = isTouch ? '' : 'none';
+    $('block-btn').style.display = isTouch ? '' : 'none';
     $('killfeed').innerHTML = '';
   }
 
@@ -280,7 +281,7 @@ export class UI {
     const hint = $('keys-hint');
     if (!this.keyHint) this.keyHint = hint.innerHTML;
     if (on) {
-      hint.textContent = `LEFT STICK move \u00b7 RIGHT STICK camera \u00b7 ${L.attack} attack \u00b7 ${L.power} or ${L.ok} power (hold for telekinesis) \u00b7 ${L.super} finisher \u00b7 ${L.switch} switch \u00b7 ${L.recenter} recenter camera`;
+      hint.textContent = `LEFT STICK move \u00b7 RIGHT STICK camera \u00b7 ${L.attack} attack \u00b7 ${L.block} block (tap as a hit lands to parry) \u00b7 ${L.power} or ${L.ok} power (hold for telekinesis) \u00b7 ${L.super} finisher \u00b7 ${L.switch} switch \u00b7 ${L.recenter} recenter camera`;
     } else {
       hint.innerHTML = this.keyHint;
     }

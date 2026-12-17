@@ -6,7 +6,8 @@
 //   right stick camera
 //   Square / X, R1 / RB      attack
 //   R2 / RT, Cross / A       power (hold for telekinesis)
-//   Circle / B, L1 / LB      finisher
+//   L1 / LB (hold)           block (a press just before a hit lands parries)
+//   Circle / B               finisher
 //   Triangle / Y             switch power
 //   L2 / LT (hold), R3       snap the camera behind your hero
 // In menus: D-pad or left stick moves the highlight, Cross / A chooses,
@@ -35,8 +36,8 @@ function stick(x, y) {
 }
 
 const LABELS = {
-  ps: { attack: '□', power: 'R2', super: '○', switch: '△', ok: '✕', back: '○', bet: 'L1/R1', start: 'OPTIONS', recenter: 'L2' },
-  xbox: { attack: 'X', power: 'RT', super: 'B', switch: 'Y', ok: 'A', back: 'B', bet: 'LB/RB', start: 'MENU', recenter: 'LT' },
+  ps: { attack: '□', power: 'R2', super: '○', block: 'L1', switch: '△', ok: '✕', back: '○', bet: 'L1/R1', start: 'OPTIONS', recenter: 'L2' },
+  xbox: { attack: 'X', power: 'RT', super: 'B', block: 'LB', switch: 'Y', ok: 'A', back: 'B', bet: 'LB/RB', start: 'MENU', recenter: 'LT' },
 };
 
 export function padBrand(id = '') {
@@ -123,11 +124,14 @@ export class GamepadInput {
       if (pressed(B.R2) || pressed(B.SOUTH)) actions.powerDown?.();
       const powerHeld = down[B.R2] || down[B.SOUTH];
       if ((released(B.R2) || released(B.SOUTH)) && !powerHeld) actions.powerUp?.();
-      if (pressed(B.EAST) || pressed(B.L1)) actions.super?.();
+      if (pressed(B.EAST)) actions.super?.();
+      if (pressed(B.L1)) actions.blockDown?.();
+      if (released(B.L1)) actions.blockUp?.();
       if (pressed(B.NORTH) || pressed(B.SELECT)) actions.switch?.();
     } else if (mode === 'nav') {
       // a power hold that ends while a menu is open must still be released
       if ((released(B.R2) || released(B.SOUTH)) && !(down[B.R2] || down[B.SOUTH])) actions.powerUp?.();
+      if (released(B.L1)) actions.blockUp?.();
       this.navigate(dt, down, pressed, lx, ly, actions, rx);
     }
 

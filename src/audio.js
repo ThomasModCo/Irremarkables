@@ -11,7 +11,7 @@ const VOL = {
   click: 1.5, coin: 1.4, punch: 0.6, kill: 0.55, hurt: 1.0, whoosh: 1.1, teleport: 1.3, flame: 0.7, freeze: 1.1,
   shatter: 0.8, tk: 0.55, slam: 0.75, invis: 1.4, xray: 1.3, morph: 1.2, dupe: 1.0, pickup: 1.1, potion: 1.0,
   fireball: 1.6, explosion: 1.0, landing: 0.95, grow: 0.8, nemesis: 0.8, death: 0.8, worldshift: 1.2, cashout: 0.8,
-  skid: 0.7, engineRev: 0.9,
+  skid: 0.7, engineRev: 0.9, block: 0.9, parry: 1.0, guardBreak: 0.95,
 };
 
 class AudioEngine {
@@ -378,6 +378,32 @@ class AudioEngine {
     this.osc({ t, type: 'sawtooth', f: 110, f2: 220, dur: 1.3, a: 0.2, peak: 0.1, lp: 300, lp2: 2600, q: 4, send: 0.3 });
     this.bell(1760, t + 1.2, 0.08, 0.6, 1.5, 0.4);
   }
+  // ---- the guard: a blow taken on the forearms, a parry, a guard smashed open
+  block() {
+    if (!this.on || !this.gate('block', 0.05)) return; const t = this.t;
+    this.thump(t, 0.4, 82);
+    // a dull metallic clank: two inharmonic partials, quick decay
+    this.osc({ t, type: 'square', f: 610, f2: 520, dur: 0.09, a: 0.002, peak: 0.06, lp: 2600, send: 0.12 });
+    this.osc({ t, type: 'triangle', f: 1470, f2: 1390, dur: 0.12, a: 0.002, peak: 0.05, send: 0.15 });
+    this.noise({ t, dur: 0.06, peak: 0.16, type: 'bandpass', f: 2400, q: 2.5, send: 0.05 });
+  }
+  parry() {
+    if (!this.on || !this.gate('parry', 0.08)) return; const t = this.t;
+    // the bright "ting!" of a perfect deflection, a swish, and a brass punch under it
+    this.bell(1760, t, 0.12, 0.55, 2.0, 0.35);
+    this.bell(2637, t + 0.015, 0.07, 0.45, 1.5, 0.35);
+    this.noise({ t, dur: 0.22, a: 0.01, peak: 0.16, type: 'bandpass', f: 4200, f2: 1300, q: 1.6, send: 0.2 });
+    this.thump(t, 0.35, 96);
+    this.brass([392, 587], t + 0.02, 0.16, 0.08);
+  }
+  guardBreak() {
+    if (!this.on || !this.gate('guardBreak', 0.08)) return; const t = this.t;
+    this.thump(t, 0.6, 64);
+    this.noise({ t, dur: 0.3, a: 0.003, peak: 0.3, type: 'lowpass', f: 2200, f2: 300, q: 0.8, send: 0.15 });
+    this.noise({ t: t + 0.01, dur: 0.16, peak: 0.14, type: 'highpass', f: 3800, q: 0.7, send: 0.2 });   // the crack
+    this.osc({ t, type: 'sawtooth', f: 330, f2: 110, dur: 0.28, a: 0.004, peak: 0.07, lp: 1400, lp2: 300, send: 0.15 });
+  }
+
   // ---- the Road Rage car: a cartoon engine that runs for as long as you drive
   engineStart() {
     this.engineStop();

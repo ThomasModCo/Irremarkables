@@ -13,6 +13,36 @@ import { MX } from './rig.js';
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 const FADE = 0.16;
+
+// The guard: no block clips are baked yet, so the pose is the boxing high guard
+// the jab clips start from (fists up at the face), laid over the upper body only
+// while the legs keep walking. bone -> how much of the guard it takes.
+const GUARD_SRC = [['uppercut_jab', 0], ['jab_cross', 0]];
+const GUARD_W = {
+  mixamorigSpine: 0.45, mixamorigSpine1: 0.55, mixamorigSpine2: 0.7, mixamorigNeck: 0.5, mixamorigHead: 0.35,
+  mixamorigLeftShoulder: 1, mixamorigLeftArm: 1, mixamorigLeftForeArm: 1, mixamorigLeftHand: 1,
+  mixamorigRightShoulder: 1, mixamorigRightArm: 1, mixamorigRightForeArm: 1, mixamorigRightHand: 1,
+};
+let GUARD_POSE = null;   // bone name -> Quaternion (built once, shared)
+function guardPose() {
+  if (GUARD_POSE !== null) return GUARD_POSE;
+  GUARD_POSE = false;
+  for (const [name, t] of GUARD_SRC) {
+    const clip = ANIM.clips[name];
+    if (!clip) continue;
+    const pose = {};
+    for (const tr of clip.tracks) {
+      const bone = tr.name.split('.')[0];
+      if (!tr.name.endsWith('.quaternion') || !(bone in GUARD_W)) continue;
+      const v = tr.createInterpolant().evaluate(Math.min(t, clip.duration - 1e-3));
+      pose[bone] = new THREE.Quaternion(v[0], v[1], v[2], v[3]).normalize();
+    }
+    GUARD_POSE = pose;
+    break;
+  }
+  return GUARD_POSE;
+}
+const _q = new THREE.Quaternion(), _ax = new THREE.Vector3(1, 0, 0);
 // strides blend in step: a walk that becomes a run picks up on the same foot
 const LOCO = new Set(['walking_2', 'fast_run_4', 'walking_backwards', 'running_backward_2']);
 const FLY_HIPS_DROP = 11.5;   // the flying clip hovers ~13 units up; keep it near the group origin
@@ -34,7 +64,18 @@ export class Animator {
     this.floatK = 0;      // crucifix float through take-off / touch-down
     this.mixedHipsY = undefined;
     this.bones = mesh.skeleton.bones;
+    // the guard layer (see GUARD_POSE)
+    this.guardWant = false;
+    this.guardK = 0;          // how far up the guard is, 0..1
+    this.guardHitK = 0;       // the recoil of a blow taken on the guard
+    this.guardBones = this.bones.filter((b) => b.name in GUARD_W);
+    this.guardSaved = null;   // the mixer's own values for those bones, last frame
   }
+
+  // up / down: the game decides when (holding the button, a bot reading a swing)
+  setGuard(on) { this.guardWant = !!on; }
+  // a blow absorbed: the guard rocks back (k ~ 0.5 a jab, 1 a big hit)
+  guardHit(k = 1) { this.guardHitK = Math.max(this.guardHitK, k); }
 
   // alt: a second instance of the same clip, so a move can blend into a fresh
   // run of itself (the same punch twice, a flinch on top of a flinch) instead
@@ -258,6 +299,11 @@ export class Animator {
     // the mixer skips writing a bone whose blended value did not change since the
     // last frame, so undo last frame's hips fix-up first or it would accumulate
     if (this.hips && this.mixedHipsY !== undefined) this.hips.position.y = this.mixedHipsY;
+    // same for the guard: put back what the mixer last wrote before it mixes again
+    if (this.guardSaved) {
+      this.guardBones.forEach((b, i) => b.quaternion.copy(this.guardSaved[i]));
+      this.guardSaved = null;
+    }
 
     this.mixer.update(dt);
 
@@ -265,6 +311,27 @@ export class Animator {
     // overrides too so mid-air attacks don't pop the body up)
     this.flyK += ((ctx.flying ? 1 : 0) - this.flyK) * Math.min(1, dt * 7);
     if (this.hips) this.mixedHipsY = this.hips.position.y;
+
+    // the guard: up fast (a block has to be there when you press it), down a
+    // little slower; any full-body move (a swing, a cast, a fall) owns the arms
+    const pose = guardPose();
+    const om = this.over?.mode;
+    const guardOn = this.guardWant && !this.dead && !ctx.flying && (!om || om === 'hit');
+    this.guardK += ((guardOn ? 1 : 0) - this.guardK) * Math.min(1, dt * (guardOn ? 24 : 11));
+    this.guardHitK = Math.max(0, this.guardHitK - dt * 4.5);
+    if (pose && this.guardK > 0.002) {
+      this.guardSaved = this.guardBones.map((b) => b.quaternion.clone());
+      const k = this.guardK, kick = Math.sin(Math.min(1, this.guardHitK) * Math.PI * 0.5) * k;
+      for (const b of this.guardBones) {
+        const q = pose[b.name];
+        if (q) b.quaternion.slerp(q, k * GUARD_W[b.name]);
+        // the recoil: the torso rocks back and the head snaps a little
+        if (kick > 0.001) {
+          const r = b.name === 'mixamorigSpine2' ? 0.22 : b.name === 'mixamorigSpine1' ? 0.14 : b.name === 'mixamorigHead' ? 0.2 : 0;
+          if (r) b.quaternion.multiply(_q.setFromAxisAngle(_ax, -r * kick));
+        }
+      }
+    }
 
     // take-off / touch-down: blend the whole body toward the bind pose — arms
     // out, legs together, a clean crucifix float — instead of leaving the feet

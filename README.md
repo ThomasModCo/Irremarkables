@@ -52,6 +52,18 @@ Each power has two uses. The **power** button is the utility use (fly, sprint, v
 - **Bodies fall**: anyone killed in the air drops under gravity, tumbling, and lands with dust; they slide and settle rather than hanging where they died.
 - **Animation** (`src/anim.js`): every change of clip is a crossfade. Walk and run blend in step (the incoming stride starts on the same foot), a repeated move blends into a second copy of itself instead of snapping back to its first frame, and a strike settles out a little slower than it starts.
 
+## Blocking and parrying
+
+`src/block.js`. Two buttons for a fight: attack and block.
+
+- **Hold block** and the guard comes up in about a tenth of a second: blows from the front are stopped, you move at a walk and square up to whoever is coming at you from in front. Blows from behind still land.
+- **Parry**: press block just before a blow lands (a 0.2 s window). The attacker is thrown off balance and left wide open, and your next hits on them land as **COUNTER**s for 1.6x damage. Holding block early is only a block, and mashing doesn't work: after letting go, a fresh press needs a moment before it can parry again.
+- **Getting through a guard**: the heavy third blow of a combo breaks it (GUARD BREAK, and they're open). Finishers, powers, thrown things and blasts ignore guards, an invisible attacker can't be blocked, and a teleporter blinks round behind a raised guard.
+- **Bots play by the same rules.** They raise a guard when they see your swing coming, hold it while you press them and drop it to hit back. Each bot has its own skill: the tougher ones guard more often, and some leave it late enough to parry you, which leaves you stunned for half a second while they come straight back at you. They block each other too.
+- **The round still ends on time.** The hunters who end a round never block, and their blows break through your guard.
+- **Readable at a glance**: a guarding hero raises their fists and shows a curved shield of print dots in their power's colour, which flashes when it takes a blow (gold for a parry).
+- **The pose** is procedural for now: the boxing high guard the jab clips start from, laid over the upper body while the legs keep walking (`src/anim.js`). Dedicated Mixamo block clips can replace it later.
+
 ## Things to use your powers on
 
 `src/props.js`. Street props (bins, benches, hydrants, parked cars) take damage from blows and powers, break, and pay a few coins. A car explodes and takes anyone beside it; a broken hydrant sprays. Props thrown with telekinesis pay when they smash.
@@ -76,11 +88,11 @@ All of these payouts go through the round director like kills and tokens do, so 
 
 ## Controls
 
-| | Move | Turn | Attack | Use power | Finisher | Switch power | Camera |
-|---|---|---|---|---|---|---|---|
-| **Mobile** | dynamic joystick (touch anywhere) | joystick | ATTACK button | power button (hold for telekinesis) | gold button above the power button | SWITCH button | second finger drag |
-| **Desktop** | W / S | A / D | M | Space (hold for telekinesis) | F (or E, N) | Tab | mouse drag |
-| **Controller** | left stick (tilt to walk, push to run) | right stick | □ / X or R1 / RB | R2 / RT or ✕ / A (hold for telekinesis) | ○ / B or L1 / LB | △ / Y | right stick; L2 / LT or R3 snaps it behind you |
+| | Move | Turn | Attack | Block (hold) | Use power | Finisher | Switch power | Camera |
+|---|---|---|---|---|---|---|---|---|
+| **Mobile** | dynamic joystick (touch anywhere) | joystick | ATTACK button | shield button above ATTACK | power button (hold for telekinesis) | gold button above the power button | SWITCH button | second finger drag |
+| **Desktop** | W / S | A / D | M | K (or right Shift) | Space (hold for telekinesis) | F (or E, N) | Tab | mouse drag |
+| **Controller** | left stick (tilt to walk, push to run) | right stick | □ / X or R1 / RB | L1 / LB | R2 / RT or ✕ / A (hold for telekinesis) | ○ / B | △ / Y | right stick; L2 / LT or R3 snaps it behind you |
 
 Any PlayStation or Xbox controller works over USB or Bluetooth in a current browser; press a button once so the browser notices it. Button names in the hints switch to match the controller. On the main menu the D-pad (left / right) or the right stick flips through the heroes, L1 / R1 (LB / RB) change the stake, the left stick moves the highlight (it starts on DROP IN), ✕ / A presses it and Options / Menu drops in from anywhere. On a keyboard: ← / → hero, ↑ / ↓ stake, Enter or Space to drop in. In the other menus, the D-pad or left stick moves, ✕ / A chooses and ○ / B goes back. Hits, landings and damage rumble the controller where the browser supports it.
 

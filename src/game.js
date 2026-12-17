@@ -23,6 +23,7 @@ import { combatMethods } from './combat.js';
 import { superMethods, SUPERS } from './supers.js';
 import { propMethods } from './props.js';
 import { menuMethods } from './menu.js';
+import { blockMethods } from './block.js';
 
 const now = () => performance.now() / 1000;
 const TK_COLOR = 0xc07bff;
@@ -55,6 +56,10 @@ const BAM_WORDS = {
   hurt: ['OOF!', 'OUCH!', 'UGH!', 'ARGH!'],
   boom: ['BOOM!', 'KABOOM!', 'KRAKOOM!'],
   squish: ['SQUISH!', 'SPLAT!', 'CRUNCH!'],
+  block: ['BLOCK!', 'CLANK!', 'THUNK!'],
+  parry: ['PARRY!', 'DENIED!'],
+  guardbreak: ['GUARD BREAK!', 'CRACK!'],
+  counter: ['COUNTER!'],
 };
 const BAM_STYLE = {
   hit: { size: 1 },
@@ -65,6 +70,10 @@ const BAM_STYLE = {
   hurt: { size: 0.9 },
   boom: { size: 1.7 },
   squish: { size: 1.25 },
+  block: { size: 0.85, color: '#8ecbff' },
+  parry: { size: 1.3, color: '#ffe45c' },
+  guardbreak: { size: 1.25, color: '#ff6b6b' },
+  counter: { size: 1.2, color: '#ffb347' },
 };
 
 // powers whose cast is a quick gesture you can run straight out of
@@ -167,6 +176,8 @@ export class Game {
     this.controls.onPowerDown = () => this.powerDown();
     this.controls.onPowerUp = () => this.powerUp();
     this.controls.onSuper = () => this.superDown();
+    this.controls.onBlockDown = () => this.blockDown();
+    this.controls.onBlockUp = () => this.blockUp();
     this.controls.onSwitch = () => this.openSwitch();
     // controller: rumble with the screen shake, swap the on-screen hints
     this.fx.onShake = (a) => this.controls.pad.rumble(a);
@@ -239,7 +250,7 @@ export class Game {
     // words are world-sized sprites: slightly larger far away so they stay readable
     const far = clamp(0.8 + dc / 30, 0.8, 1.9);
     this.bams.spawn(x + rand(-0.25, 0.25), y + rand(-0.1, 0.25), z + rand(-0.25, 0.25), pick(BAM_WORDS[kind] || BAM_WORDS.hit),
-      { size: st.size * sizeMul * far, camPos: this.camPos });
+      { size: st.size * sizeMul * far, camPos: this.camPos, color: st.color });
   }
 
   // world sounds fade with distance from the camera (bots brawling across the
@@ -309,6 +320,8 @@ export class Game {
       farT: 0,
       hp: 100,
       held: false,
+      skill: Math.pow(Math.random(), 1.4),   // how well they read a fight: guards, parries (block.js)
+      guardAt: 0, guardUntil: 0, openUntil: 0, parryRoll: false, guardFrom: null,
     };
     this.bots.push(bot);
     return bot;
@@ -320,7 +333,8 @@ export class Game {
     if (b.held) { ch.update(dt, this.time); return; }  // telekinesis has them
     ch.update(dt, this.time);
     if (ch.rootMoved) this.world.resolve(ch.pos, 0.55, ch.altitude);
-    if (ch.frozen) { ch.vel.set(0, 0, 0); return; }
+    if (ch.frozen) { ch.vel.set(0, 0, 0); ch.guard(false); return; }
+    if (this.botHoldGuard(b, dt)) { b.attackCd -= dt; return; }   // covering up (block.js)
 
     // keep the lobby near the action: far-drifted bots quietly re-enter nearby
     const f = this.focusPos;
@@ -478,6 +492,7 @@ export class Game {
       for (const at of mv.hits) {
         this.pendingHits.push({ at: this.time + at, owner: 'bot', bot: b, target: b.target, damage: mv.damage, range: mv.range });
       }
+      if (b.target !== 'player') this.botReact(b.target, mv.hits[0], false, b);   // the other one may cover up
     }
   }
 
@@ -499,6 +514,7 @@ export class Game {
         const d = att.ch.pos.distanceTo(this.player.ch.pos);
         const striking = att.hunter && this.director.phase === 'strike';
         if (d < h.range + 0.6 && samePlane(att.ch, this.player.ch)) {
+          if (this.playerGuard(att)) continue;              // the guard took it (block.js)
           this.damagePlayer(h.damage * (striking ? CONFIG.HUNTER_DAMAGE : 0.3), att);
         }
         continue;
@@ -507,6 +523,7 @@ export class Game {
       if (!tgt || !tgt.ch?.alive || tgt.held) continue;
       const d = att.ch.pos.distanceTo(tgt.ch.pos);
       if (d > h.range + 0.6 || !samePlane(att.ch, tgt.ch)) continue;
+      if (this.botBlocksBot(tgt, att)) continue;
       tgt.hp -= h.damage;
       tgt.ch.hitReaction();
       this.hitFx(tgt.ch.pos.x, 1.4 + tgt.ch.altitude, tgt.ch.pos.z, 0.8);
@@ -1433,6 +1450,7 @@ export class Game {
     this.cancelTelekinesis(true);
     this.cancelSuper();
     P.ch.alive = false;
+    P.blocking = false; P.blockHeld = false; P.ch.guard(false);
     P.ch.vel.set(0, 0, 0);
     P.ch.flying = false;
     P.meteor = null; P.ch.dive = false;
@@ -1559,6 +1577,7 @@ export class Game {
     const P = this.player, ch = P.ch;
     if (!ch.alive) return;
     const t = now();
+    this.updateBlock(dt);
 
     // camera-relative movement: W/S along the view axis, joystick strafes
     const speedBoost = (P.speedUntil > t ? 2.4 : 1) * (P.enlargeUntil > t ? 1.2 : 1);
@@ -1575,6 +1594,7 @@ export class Game {
     let allow = gate.scale;
     if (P.tk || P.super?.plant) allow = 0;                // channelling telekinesis / a finisher: planted
     else if (P.flameUntil > t) allow = Math.min(allow, 0.35);   // pouring flame: a slow walk
+    if (P.blocking) allow = Math.min(allow, CONFIG.BLOCK_MOVE);  // covering up: a walk
     P.moveK = P.moveK ?? 1;
     P.moveK += (allow - P.moveK) * Math.min(1, dt * (allow < P.moveK ? 18 : 8));
     const moving = wants && P.moveK > 0.05;
@@ -1617,6 +1637,7 @@ export class Game {
       while (dy < -Math.PI) dy += Math.PI * 2;
       ch.yaw += dy * Math.min(1, dt * 6);
     }
+    this.blockFace(dt, moving, mx, mz);
 
     // altitude / flight
     P.prevAlt = ch.altitude;
@@ -1989,4 +2010,4 @@ export class Game {
 }
 
 // the larger systems live in their own files and are methods of Game
-Object.assign(Game.prototype, combatMethods, superMethods, propMethods, menuMethods);
+Object.assign(Game.prototype, combatMethods, superMethods, propMethods, menuMethods, blockMethods);

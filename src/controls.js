@@ -18,6 +18,8 @@ export class Controls {
     this.onPowerDown = null;
     this.onPowerUp = null;
     this.onSuper = null;       // the power's finishing move
+    this.onBlockDown = null;   // hold to guard (a press just before a hit lands parries)
+    this.onBlockUp = null;
     this.onSwitch = null;
 
     this.keys = new Set();
@@ -35,6 +37,8 @@ export class Controls {
       powerDown: () => this.enabled && this.onPowerDown?.(),
       powerUp: () => this.onPowerUp?.(),
       super: () => this.enabled && this.onSuper?.(),
+      blockDown: () => this.enabled && this.onBlockDown?.(),
+      blockUp: () => this.onBlockUp?.(),
       switch: () => this.onSwitch?.(),
     };
     this.lastPoll = performance.now();
@@ -51,13 +55,15 @@ export class Controls {
       if (e.code === 'KeyM') this.onAttack?.();
       if (e.code === 'Space') { e.preventDefault(); this.onPowerDown?.(); }
       if (e.code === 'KeyF' || e.code === 'KeyE' || e.code === 'KeyN') this.onSuper?.();
+      if (e.code === 'KeyK' || e.code === 'ShiftRight') this.onBlockDown?.();
       if (e.code === 'Tab') this.onSwitch?.();
     });
     window.addEventListener('keyup', (e) => {
       this.keys.delete(e.code);
       if (e.code === 'Space' && this.enabled) this.onPowerUp?.();
+      if ((e.code === 'KeyK' || e.code === 'ShiftRight') && !this.keys.has('KeyK') && !this.keys.has('ShiftRight')) this.onBlockUp?.();
     });
-    window.addEventListener('blur', () => { this.keys.clear(); this.onPowerUp?.(); });
+    window.addEventListener('blur', () => { this.keys.clear(); this.onPowerUp?.(); this.onBlockUp?.(); });
 
     const onDown = (e) => {
       if (!this.enabled) return;
@@ -125,6 +131,16 @@ export class Controls {
       e.preventDefault(); e.stopPropagation();
       if (this.enabled) this.onSuper?.();
     });
+    // block: hold the shield button
+    const blockEl = document.getElementById('block-btn');
+    blockEl.addEventListener('pointerdown', (e) => {
+      e.preventDefault(); e.stopPropagation();
+      blockEl.setPointerCapture?.(e.pointerId);
+      if (this.enabled) this.onBlockDown?.();
+    });
+    const blockRelease = (e) => { e.preventDefault(); this.onBlockUp?.(); };
+    blockEl.addEventListener('pointerup', blockRelease);
+    blockEl.addEventListener('pointercancel', blockRelease);
     const powerRelease = (e) => {
       e.preventDefault();
       if (this.enabled) this.onPowerUp?.();
@@ -189,6 +205,7 @@ export class Controls {
       this.keys.clear();
       this.moveX = 0; this.moveZ = 0;
       this.joyPointer = null; this.lookPointer = null;
+      this.onBlockUp?.();
       this.joyEl.classList.add('hidden');
     }
   }

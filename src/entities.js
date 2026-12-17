@@ -40,6 +40,44 @@ function makeLabelSprite(text, color = '#cfe0ff') {
   return spr;
 }
 
+// ---- the guard's shield: a curved panel of print dots in front of a blocking
+// hero, so a guard reads from across the street. Bright at the rim, dots fading
+// toward the middle; it flashes when it takes a blow.
+const SHIELD_GEO = (() => {
+  // the front of a bubble round the upper body: from the side it's a crescent,
+  // from the front a disc, so it reads from any angle
+  const g = new THREE.SphereGeometry(1, 24, 14, Math.PI / 2 - 1.25, 2.5, 0.42, 2.25);
+  g.scale(0.82, 1.0, 0.72);
+  g.translate(0, 1.18, 0.08);
+  return g;
+})();
+const SHIELD_VERT = /* glsl */`
+varying vec2 vUv; varying vec3 vN, vV;
+void main() {
+  vUv = uv;
+  vec4 mv = modelViewMatrix * vec4(position, 1.0);
+  vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz);
+  gl_Position = projectionMatrix * mv;
+}`;
+const SHIELD_FRAG = /* glsl */`
+uniform vec3 uColor, uFlashColor; uniform float uAlpha, uFlash, uCell;
+varying vec2 vUv; varying vec3 vN, vV;
+void main() {
+  // a soft lens shape: fades to nothing at the sides, top and bottom
+  float ex = smoothstep(0.0, 0.22, vUv.x) * smoothstep(1.0, 0.78, vUv.x);
+  float ey = smoothstep(0.0, 0.18, vUv.y) * smoothstep(1.0, 0.8, vUv.y);
+  float rim = pow(1.0 - abs(dot(vN, vV)), 1.6);
+  float I = clamp((0.28 + rim * 0.9) * ex * ey, 0.0, 1.0);
+  vec2 g = mat2(0.7071, -0.7071, 0.7071, 0.7071) * gl_FragCoord.xy / uCell;
+  float dots = 1.0 - smoothstep(-0.07, 0.07, length(fract(g) - 0.5) - 0.7 * sqrt(I));
+  vec3 col = mix(uColor, uFlashColor, uFlash);
+  float a = clamp((dots * 0.8 + rim * ex * ey * 0.35) * uAlpha + uFlash * (dots * 0.6 + I * 0.4), 0.0, 1.0);
+  // seen from behind (your own view of your guard) it stays faint, so it never hides the hero
+  a *= gl_FrontFacing ? 1.0 : 0.38;
+  gl_FragColor = vec4(col * (1.0 + uFlash * 0.8), a);
+  #include <colorspace_fragment>
+}`;
+
 // The world every character stands on. Injected once by the game so each
 // character can find the surface under its own feet without a per-call-site hookup.
 let WORLD = null;
@@ -188,6 +226,7 @@ export class Character {
 
   setPower(power) {
     this.power = power;
+    if (this.shield && power) this.shield.material.uniforms.uColor.value.set(power.color).lerp(new THREE.Color(0xffffff), 0.2);
     if (power) this.aura.material.color.set(power.color);
     const lookId = this.disguise || power?.id;
     if (!this.arch || this.arch !== archetypeFor(lookId)) {
@@ -221,6 +260,43 @@ export class Character {
     this.hidden = !on;
     this.group.visible = on;
     if (this.cape) this.cape.visible = on && !this.propMesh;
+  }
+
+  // ---- the guard ----
+  guard(on) { this.anim.setGuard(on); }
+  get guardUp() { return this.anim.guardK > 0.55; }
+  // a blow taken on the guard: the body rocks back, the shield flashes (gold for a parry)
+  blockHit(k = 1, color = 0xffffff) {
+    this.anim.guardHit(k);
+    const sh = this.ensureShield();
+    sh.material.uniforms.uFlash.value = Math.min(1, 0.55 + k * 0.45);
+    sh.material.uniforms.uFlashColor.value.set(color);
+  }
+  ensureShield() {
+    if (this.shield) return this.shield;
+    const c = new THREE.Color(this.power?.color ?? 0x9fd0ff).lerp(new THREE.Color(0xffffff), 0.2);
+    this.shield = new THREE.Mesh(SHIELD_GEO, new THREE.ShaderMaterial({
+      vertexShader: SHIELD_VERT, fragmentShader: SHIELD_FRAG,
+      uniforms: { uColor: { value: c }, uFlashColor: { value: new THREE.Color(0xffffff) }, uAlpha: { value: 0 }, uFlash: { value: 0 }, uCell: { value: 5 } },
+      transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false,
+    }));
+    this.shield.userData.noOutline = true;
+    this.shield.userData.toonDone = true;
+    this.shield.renderOrder = 5;
+    this.shield.visible = false;
+    this.group.add(this.shield);
+    return this.shield;
+  }
+  updateShield(dt) {
+    const sh = this.shield;
+    if (!sh) return;
+    const u = sh.material.uniforms, k = this.alive ? this.anim.guardK : 0;
+    u.uFlash.value = Math.max(0, u.uFlash.value - dt * 4.5);
+    u.uAlpha.value = k * 0.62 * this.opacity;
+    // it springs out a little as the guard comes up
+    sh.scale.setScalar(0.82 + 0.18 * k);
+    sh.visible = (u.uAlpha.value > 0.01 || u.uFlash.value > 0.01) && this.group.visible;
+    if (sh.visible) u.uCell.value = 4 * Math.min(2, window.devicePixelRatio || 1);
   }
 
   undisguise() {
@@ -383,6 +459,9 @@ export class Character {
     this.blobShadow.material.opacity = 0.3 * fade * this.opacity;
     this.blobShadow.scale.setScalar(Math.max(0.4, fade));
 
+    if (this.anim.guardK > 0.002 && !this.shield) this.ensureShield();
+    this.updateShield(dt);
+
     this.aura.rotation.z = time * 1.5;
     const pulse = 0.9 + Math.sin(time * 5 + this.pos.x) * 0.12;
     this.aura.scale.setScalar(pulse * (this.nemesis ? 1.5 : 1));
@@ -410,7 +489,7 @@ export class Character {
     this.destroyBody();
     this.scene.remove(this.group);
     this.group.traverse((o) => {
-      if (o.geometry) o.geometry.dispose();
+      if (o.geometry && o.geometry !== SHIELD_GEO) o.geometry.dispose();   // (the shield's shape is shared)
       if (o.material) {
         (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => {
           if (m.map) m.map.dispose();

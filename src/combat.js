@@ -35,6 +35,7 @@ export const combatMethods = {
     if (this.state !== 'playing' || !this.player?.ch.alive) return;
     const P = this.player, ch = P.ch;
     if (P.super) return;                               // mid finishing move
+    if (P.stunUntil > this.time) { P.attackBuf = P.stunUntil + 0.3; return; }   // parried: it'll come once you're steady
     if (P.fireballArmed) { if (P.moveDir != null) ch.yaw = P.moveDir; this.launchFireball(); return; }
     // mid-swing: remember the press and chain it when this blow has landed
     if (ch.attacking) { P.attackBuf = this.time + 0.5; return; }
@@ -80,7 +81,18 @@ export const combatMethods = {
       target.pinUntil = this.time + first + 0.12;  // they brace for it rather than stroll out of reach
       const dx = target.ch.pos.x - ch.pos.x, dz = target.ch.pos.z - ch.pos.z, d = Math.hypot(dx, dz) || 1;
       const want = this.strikeDist(ch);
-      if (id === 'teleport' && d - want > 2) {
+      const behind = id === 'teleport' && this.botGuarding(target);
+      if (behind) {
+        // a raised guard is no use against a teleporter: they're simply behind it
+        const bx = target.ch.pos.x - Math.sin(target.ch.yaw) * want, bz = target.ch.pos.z - Math.cos(target.ch.yaw) * want;
+        if (!this.world.isBlocked(bx, bz, 0.6)) {
+          this.poof(ch.pos.x, 1.1 + ch.altitude, ch.pos.z, FXC.tele, FXC.teleDeep, 6);
+          this.vfx.blink(ch.pos.x, ch.pos.z, bx, bz);
+          ch.pos.x = bx; ch.pos.z = bz;
+          target.guardUntil = 0;                     // ...and they've lost you
+          target.lostUntil = this.time + first + 0.25;
+        }
+      } else if (id === 'teleport' && d - want > 2) {
         // teleporters don't lunge: they are simply there
         const nx = target.ch.pos.x - (dx / d) * want, nz = target.ch.pos.z - (dz / d) * want;
         if (!this.world.isBlocked(nx, nz, 0.6)) {
@@ -97,6 +109,7 @@ export const combatMethods = {
     // flyers rise into their big blow and come down on it
     if (fin && id === 'flight' && !P.flying && ch.altitude < 0.2) P.hop = { t: 0, dur: Math.max(0.3, first + 0.12), h: 1.5 };
     if (fin && id === 'shapeshift') { P.pulseUntil = t + first + 0.25; ch.scaleTarget = Math.max(ch.scaleTarget, 1.32); }
+    if (target) this.botReact(target, first, true);   // they see it coming (block.js)
     for (const at of mv.hits) {
       this.pendingHits.push({ at: this.time + at, owner: 'player', damage: mv.damage, range: mv.range * ch.curScale, arc: mv.arc, target, fin, last: at === mv.hits[mv.hits.length - 1] });
     }
@@ -109,7 +122,7 @@ export const combatMethods = {
   // every frame of play: chain buffered attacks, steer the assisted strike
   updateMelee(dt) {
     const P = this.player, ch = P.ch;
-    if (P.attackBuf > this.time && !P.super && (!ch.attacking || ch.canChain)) {
+    if (P.attackBuf > this.time && !P.super && !(P.stunUntil > this.time) && (!ch.attacking || ch.canChain)) {
       const chain = ch.attacking;
       P.attackBuf = 0;
       this.beginPlayerAttack(chain);
@@ -202,7 +215,13 @@ export const combatMethods = {
       if (b.ch.frozen) { this.killBot(b, { byPlayer: true, cause: 'shatter' }); continue; }
       if (ambush || giant) { this.knock(b, nx, nz, 9); this.killBot(b, { byPlayer: true }); continue; }
 
-      let dmg = h.damage * (h.fin ? 1.55 : 1);
+      // their guard (block.js): a blocked blow still counts toward your combo
+      const open = b.openUntil > this.time;
+      const guard = this.botGuard(b, h);
+      if (guard === 'parried') { P.lastTarget = b; return; }
+      if (guard === 'blocked') { P.lastTarget = b; continue; }
+
+      let dmg = h.damage * (h.fin ? 1.55 : 1) * (open ? 1.6 : 1);   // a parried or broken foe takes a counter
       if (h.fin && id === 'xray') dmg *= 2;          // x-ray: the finisher finds the weak point
       b.hp -= dmg;
       // the blow knocks them out of whatever they were doing (the hunters who
@@ -219,7 +238,7 @@ export const combatMethods = {
       SFX.punch();
       if (b.hp <= 0) this.killBot(b, { byPlayer: true });
       else {
-        this.bam(bx, by + 0.1, bz, 'hit', h.fin ? 1.25 : 1);
+        this.bam(bx, by + 0.1, bz, open ? 'counter' : 'hit', h.fin ? 1.25 : 1);
         if (Math.random() < 0.5) { b.target = 'player'; b.aggressive = true; }
       }
       P.lastTarget = b;

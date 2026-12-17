@@ -90,7 +90,12 @@
       </div>
 
       <div class="hud-bottomright">
-        <button id="attack-btn" class="action-btn attack-btn"><span>ATTACK</span></button>
+        <div class="attack-col">
+          <button id="block-btn" class="action-btn block-btn" aria-label="Block">
+            <svg viewBox="0 0 64 64" width="30" height="30" aria-hidden="true"><path d="M32 6 L54 14 V30 C54 44 44 54 32 59 C20 54 10 44 10 30 V14 Z" fill="#8ecbff" stroke="#141018" stroke-width="4" stroke-linejoin="round"/><path d="M32 13 L47 18.5 V30 C47 40 40 47.5 32 51.5 Z" fill="#d9eeff"/></svg>
+          </button>
+          <button id="attack-btn" class="action-btn attack-btn"><span>ATTACK</span></button>
+        </div>
         <div class="power-col">
           <button id="super-btn" class="action-btn super-btn" aria-label="Finisher">
             <svg class="cd-ring" viewBox="0 0 100 100"><circle id="super-circle" cx="50" cy="50" r="46"/></svg>
@@ -104,7 +109,7 @@
         </div>
       </div>
 
-      <div class="keys-hint" id="keys-hint">W/S move &middot; A/D turn &middot; M attack &middot; SPACE power (hold for telekinesis) &middot; F finisher &middot; TAB switch &middot; drag to look</div>
+      <div class="keys-hint" id="keys-hint">W/S move &middot; A/D turn &middot; M attack &middot; K block (tap as a hit lands to parry) &middot; SPACE power (hold for telekinesis) &middot; F finisher &middot; TAB switch &middot; drag to look</div>
 
       <div id="joystick" class="joystick hidden">
         <div class="joy-base"></div>

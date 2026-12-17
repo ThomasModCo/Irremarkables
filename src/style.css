@@ -382,6 +382,9 @@ html, body {
 .power-btn:active { background: rgba(110,168,255,0.35); transform: translate(2px, 2px); box-shadow: 1px 1px 0 rgba(0,0,0,0.5); }
 .power-btn.oncd { opacity: 0.75; }
 .power-col { display: flex; flex-direction: column; align-items: center; gap: 22px; }
+.attack-col { display: flex; flex-direction: column; align-items: center; gap: 14px; }
+.block-btn { width: 62px; height: 62px; background: rgba(18, 40, 78, 0.8); touch-action: none; }
+.block-btn:active { background: rgba(142, 203, 255, 0.4); transform: translate(2px, 2px); box-shadow: 1px 1px 0 rgba(0,0,0,0.5); }
 /* the finisher: the same power, in gold, with its own (longer) cooldown ring */
 .super-btn { width: 70px; height: 70px; background: rgba(74, 44, 8, 0.82); border-color: var(--ink); }
 .super-btn .cd-ring circle { stroke: #ffd166; }

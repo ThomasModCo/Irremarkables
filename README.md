@@ -242,11 +242,14 @@ and animation lives at **`/asset-catalog/`** on the deployed site
 renders from several angles, measured size, triangle count, materials, colour
 palette, variation rules, notes for a reskin and links to the source.
 
-The pictures are rendered by the game's own code. They currently show the
-procedural originals from before the cel-shaded reskin, not the new models.
-The five newest heroes (Hypnosis, Acoustikinesis, Chronokinesis,
-Gravitokinesis, Animation) have no modelled version yet: the procedural one in
-the catalog is what the game shows, and is the reference for reskinning them.
+The pictures are rendered by the game's own code, the way the game draws
+them: the modelled heroes, props, houses and collectibles from
+`public/models/`, through the same cel-shading pass (toon bands and ink
+outline) and lighting. Anything without a model yet falls back to its
+procedural version, as it does in the game; each hero entry has a **Model**
+row saying which it is. The five newest heroes (Hypnosis, Acoustikinesis,
+Chronokinesis, Gravitokinesis, Animation) are procedural for now, and their
+renders are the reference for reskinning them.
 The **Living props** section has the eight props the Animation power wakes,
 standing, mid-stride and mid-punch. After changing any asset, regenerate and commit the output:
 

@@ -1,10 +1,12 @@
 // Asset-catalog render harness.
 //
 // Served by Vite's dev server and driven by scripts/build-catalog.mjs. It
-// imports the game's own asset code, stages each asset alone in a studio
-// scene lit like the game, renders it from fixed views, and measures it
-// (bounds, triangles, materials, dominant colours). Every picture in the
-// catalog is therefore exactly what the game draws.
+// imports the game's own asset code, loads the modelled heroes and props the
+// game loads, stages each asset alone in a studio scene lit like the game,
+// draws it through the game's cel-shading pass (toon bands and ink outline),
+// renders it from fixed views, and measures it (bounds, triangles, materials,
+// dominant colours). Every picture in the catalog is therefore what the game
+// draws. Add #original to the harness URL for the procedural originals.
 import { reseed } from './seed.js';
 import * as THREE from 'three';
 import '../../src/font.css';
@@ -19,6 +21,8 @@ import { FX } from '../../src/fx.js';
 import { BamText } from '../../src/bam.js';
 import { powerIcon } from '../../src/icons.js';
 import { LivingProp, LIVING } from '../../src/living.js';
+import { loadAuthored, AUTHORED } from '../../src/authored.js';
+import { toonify, TOON_ON } from '../../src/toon.js';
 
 const V3 = THREE.Vector3;
 const rad = THREE.MathUtils.degToRad;
@@ -35,7 +39,8 @@ const canvas = document.getElementById('c');
 const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, preserveDrawingBuffer: true });
 renderer.setPixelRatio(1);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
-renderer.toneMapping = THREE.ACESFilmicToneMapping;   // same grade as the game
+// the game's grade: flat colour into the toon bands (ACES only for the original look)
+renderer.toneMapping = TOON_ON ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.06;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -44,15 +49,16 @@ const SUN_DIR = new V3(60, 110, 40).normalize();       // the game's sun directi
 
 function makeStage() {
   const scene = new THREE.Scene();
-  scene.add(new THREE.HemisphereLight(0xd6e9ff, 0x5d7a4d, 0.95));   // the game's sky/ground light
-  const sun = new THREE.DirectionalLight(0xfff2d5, 1.7);
+  // the game's sky/ground light and sun (toonLights() in src/toon.js retunes both for the cel look)
+  scene.add(TOON_ON ? new THREE.HemisphereLight(0xc4d2ff, 0x8a7cb8, 1.15) : new THREE.HemisphereLight(0xd6e9ff, 0x5d7a4d, 0.95));
+  const sun = TOON_ON ? new THREE.DirectionalLight(0xffeccc, 2.0) : new THREE.DirectionalLight(0xfff2d5, 1.7);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
   sun.shadow.bias = -0.0005;
   sun.shadow.normalBias = 0.03;
   scene.add(sun, sun.target);
   // soft key from the camera so dark suits still read in a reference image (not in the game)
-  const fill = new THREE.DirectionalLight(0xffffff, 0.6);
+  const fill = new THREE.DirectionalLight(0xffffff, TOON_ON ? 0.35 : 0.6);
   scene.add(fill, fill.target);
   // invisible floor that only shows the contact shadow, so PNGs stay transparent
   const catcher = new THREE.Mesh(
@@ -159,7 +165,8 @@ function shoot(stage, subj, v) {
   stage.catcher.scale.setScalar(r * 12 + 10);
 
   renderer.setClearColor(v.bg ?? 0x000000, v.bg != null ? 1 : 0);
-  renderer.setSize(w, h, false);
+  renderer.setSize(w, h);                  // (the canvas's CSS size too: the ink is sized in screen pixels)
+  toonify(stage.scene, cam, renderer);     // the game's cel pass: toon materials and the ink outline
   renderer.render(stage.scene, cam);
   return { key: v.key, label: v.label, w, h, data: canvas.toDataURL('image/png') };
 }
@@ -249,16 +256,39 @@ function disposeObjs(objs) {
 
 let world = null;
 
+// A prop's geometry list from world.propGeos (the modelled version, when there is one, rides on .authored)
 function geosGroup(geos, mat) {
   const g = new THREE.Group();
+  if (geos.authored) g.add(geos.authored);
   for (const geo of geos) g.add(new THREE.Mesh(geo, mat));
   return g;
 }
+// Build something with the world's own code and assemble it the way a chunk
+// does: procedural pieces merged with the vertex-colour material, modelled
+// dressing (trees, lamps, mailboxes, ...) placed from its instances, and
+// separate meshes (modelled houses) as they are.
+const NO_INK = new Set(['acunit', 'flowers', 'fence', 'hedge', 'mailbox', 'planter']);   // (as world.js)
 function vcGroup(build) {
   const vc = [];
-  build(vc);
-  return geosGroup(vc, world.vcMat);
+  vc.inst = {}; vc.extra = []; vc.occ = [];
+  const r = build(vc);
+  const g = geosGroup(Array.isArray(r) ? r : vc, world.vcMat);
+  for (const [id, mats] of Object.entries(vc.inst)) {
+    const a = AUTHORED.props[id];
+    if (!a) continue;
+    for (const m of mats) {
+      const mesh = new THREE.Mesh(a.geo, world.authoredMat(id));
+      mesh.applyMatrix4(m);
+      mesh.userData.shared = true;
+      if (NO_INK.has(id)) mesh.userData.noOutline = true;
+      g.add(mesh);
+    }
+  }
+  for (const m of vc.extra) g.add(m);
+  return g;
 }
+// the procedural original, unless the game has a model of it
+const dressing = (id, fallback, s = 1, y = 0) => (vc) => { if (!world.placeAuthored(vc, id, 0, y, 0, s, 0)) fallback(vc); };
 
 const powerById = (id) => POWERS.find((p) => p.id === id);
 
@@ -462,8 +492,10 @@ for (const p of POWERS) {
       const lock = Math.max(...[0, 90, 180].map((az) => fitDist(tsubj, az, 3, fov, 1, 0.9)));
       const turn = (key, label, az) => ({ key, label, az, el: 3, fov, dist: lock, subject: tsubj, prepare: () => show(false, true) });
       let bind = null;
+      const modelled = !!AUTHORED.heroes[a.suit];
       return {
         objs, subject: subj, noColors: true,
+        info: { rows: [['Model', modelled ? 'Modelled (public/models/hero-' + a.suit + '.json), drawn with the game\'s cel shading' : 'Procedural (built in code by src/rig.js; no model yet). This is the reference for a reskin']] },
         views: [
           { key: 'hero', label: 'In game (idle)', az: 32, el: 12, fov },
           turn('front', 'T-pose front', 0),
@@ -614,10 +646,9 @@ for (const t of TOWERS) {
     source: [{ file: 'src/world.js', symbol: t.fn }, { file: 'src/world.js', symbol: 'roofClutter' }],
     swatches: [{ label: 'Tint family', items: [['Cool (hue 0.52–0.62)', 0x7d8a96], ['Warm (hue 0.06–0.12)', 0xa08c78], ['Plinth', 0x2e343c], ['Ledges', 0x3a4048]] }],
     async build() {
-      const vc = [], tw = [];
-      t.make(vc, tw);
+      const tw = [];
       const g = new THREE.Group();
-      g.add(geosGroup(vc, world.vcMat), geosGroup(tw, t.warm ? world.towerMatWarm : world.towerMatCool));
+      g.add(vcGroup((vc) => { t.make(vc, tw); }), geosGroup(tw, t.warm ? world.towerMatWarm : world.towerMatCool));
       return { objs: [g], views: [{ key: 'hero', label: '3/4 street view', az: 35, el: 16 }, { key: 'roof', label: 'Roof', az: 35, el: 62 }] };
     },
   });
@@ -676,7 +707,7 @@ const PROPS = [
   { id: 'prop-mailbox', name: 'Mailbox', sub: 'Yard', tags: ['mailbox', 'suburb', 'disguise'],
     desc: 'Box on a wooden post on the front lawn, beside the walk.', variants: 'Box in red #9a3030, blue #3a66c2 or charcoal #3a3d42.',
     notes: ['On 50% of suburban lots.', 'Also a Shapeshifting disguise.', 'No collider.'],
-    source: [{ file: 'src/world.js', symbol: 'buildSuburbBlock' }, { file: 'src/world.js', symbol: 'propGeos' }], make: () => world.propGeos('mailbox') },
+    source: [{ file: 'src/world.js', symbol: 'buildSuburbBlock' }, { file: 'src/world.js', symbol: 'propGeos' }], make: dressing('mailbox', (vc) => vc.push(...world.propGeos('mailbox'))) },
   { id: 'prop-hydrant', name: 'Fire hydrant', sub: 'Street', tags: ['hydrant', 'disguise'],
     desc: 'Red hydrant with a cap and side nozzles.', variants: 'Single colourway (#c23a3a).',
     notes: ['Currently only appears as a Shapeshifting disguise, not as world dressing.'],
@@ -695,6 +726,7 @@ const PROPS = [
     notes: ['On 40% of lots, along the street edge.', 'Currently solid boards: individual pickets would be a good upgrade.', 'No collider.'],
     source: [{ file: 'src/world.js', symbol: 'buildSuburbBlock' }],
     make: (vc) => {
+      if (world.placeAuthored(vc, 'fence', -2.6, 0, 0) && world.placeAuthored(vc, 'fence', 2.6, 0, 0)) return;
       box(vc, 4.2, 0.55, 0.09, -2.6, 0.32, 0, 0xe8e6df); box(vc, 4.2, 0.55, 0.09, 2.6, 0.32, 0, 0xe8e6df);
       box(vc, 0.12, 0.75, 0.12, -4.6, 0.4, 0, 0xd8d5cc); box(vc, 0.12, 0.75, 0.12, 4.6, 0.4, 0, 0xd8d5cc);
     } },
@@ -702,30 +734,28 @@ const PROPS = [
     desc: 'A single clipped hedge block along the street edge.', ranges: '9 × 0.7 × 0.55 m', variants: 'Green #3f7a30 or #4f8f3a.',
     notes: ['On lots that did not get a fence (about 24%).', 'No collider.'],
     source: [{ file: 'src/world.js', symbol: 'buildSuburbBlock' }],
-    make: (vc) => box(vc, 9, 0.7, 0.55, 0, 0.4, 0, 0x4f8f3a, { shade: 0.12 }) },
+    make: (vc) => { if (world.placeAuthored(vc, 'hedge', -2.6, 0, 0) && world.placeAuthored(vc, 'hedge', 2.6, 0, 0)) return; box(vc, 9, 0.7, 0.55, 0, 0.4, 0, 0x4f8f3a, { shade: 0.12 }); } },
   { id: 'prop-fountain', name: 'Plaza fountain', sub: 'Plaza', tags: ['fountain', 'plaza', 'downtown', 'water'],
     desc: 'Stone basin, central column and a water bulb at the centre of a downtown plaza.', ranges: 'Basin r 1.6–1.9 × 0.5 m; overall 2 m tall',
     notes: ['The basin rim is a walkable platform 0.6 m high.', 'Water is a solid blob today: animated water is an obvious upgrade.', '16% of downtown blocks are plazas.'],
     source: [{ file: 'src/world.js', symbol: 'buildDowntownBlock' }],
-    make: (vc) => { cylinder(vc, 1.6, 1.9, 0.5, 12, 0, 0.35, 0, 0x8d9299); cylinder(vc, 0.4, 0.5, 1.3, 8, 0, 1.0, 0, 0x9fb8c9); blob(vc, 0.42, 0, 1.75, 0, 0xbfe0f2); } },
+    make: dressing('fountain', (vc) => { cylinder(vc, 1.6, 1.9, 0.5, 12, 0, 0.35, 0, 0x8d9299); cylinder(vc, 0.4, 0.5, 1.3, 8, 0, 1.0, 0, 0x9fb8c9); blob(vc, 0.42, 0, 1.75, 0, 0xbfe0f2); }) },
   { id: 'prop-plaza-tree', name: 'Plaza tree platter', sub: 'Plaza', tags: ['tree', 'plaza', 'downtown', 'planter'],
     desc: 'Square stone platter with a small tree, three per plaza.', ranges: 'Platter 1.8 × 0.5 × 1.8 m; tree scale 0.6–0.9',
     notes: ['The platter top is a walkable platform 0.6 m high; the tree has a collider.'],
     source: [{ file: 'src/world.js', symbol: 'buildDowntownBlock' }],
-    make: (vc) => { box(vc, 1.8, 0.5, 1.8, 0, 0.35, 0, 0x7e838a); world.tree(vc, 0, 0, 0.75, noop); } },
+    make: (vc) => { if (!world.placeAuthored(vc, 'planter', 0, 0.1, 0, 1.8 / 1.4)) box(vc, 1.8, 0.5, 1.8, 0, 0.35, 0, 0x7e838a); world.tree(vc, 0, 0, 0.75, noop); } },
   { id: 'prop-planter', name: 'Street planter', sub: 'Street', tags: ['tree', 'planter', 'downtown'],
     desc: 'Low concrete planter with a young tree at the kerb.', ranges: 'Planter 1.4 × 0.4 × 1.4 m; tree scale 0.5–0.75',
     notes: ['On 45% of downtown blocks. The planter top is walkable (0.48 m).'],
     source: [{ file: 'src/world.js', symbol: 'buildDowntownBlock' }],
-    make: (vc) => { box(vc, 1.4, 0.4, 1.4, 0, 0.28, 0, 0x7e838a); world.tree(vc, 0, 0, 0.62, noop); } },
+    make: (vc) => { if (!world.placeAuthored(vc, 'planter', 0, 0.08, 0)) box(vc, 1.4, 0.4, 1.4, 0, 0.28, 0, 0x7e838a); world.tree(vc, 0, 0, 0.62, noop); } },
 ];
 for (const pr of PROPS) {
   add({
     category: 'props', variants: 'Single colourway.', ...pr,
     async build() {
-      const vc = [];
-      const r = pr.make(vc);
-      const g = geosGroup(Array.isArray(r) ? r : vc, world.vcMat);
+      const g = vcGroup((vc) => pr.make(vc));
       return { objs: [g], views: [{ key: 'hero', label: '3/4', az: 35, el: 20 }] };
     },
   });
@@ -1239,6 +1269,8 @@ window.CATALOG = {
 (async () => {
   try {
     await loadAnimLib('/anims.json');
+    // every model the game has, up front (the game streams most heroes in after the round starts)
+    await loadAuthored('/', { eagerHeroes: POWERS.map((p) => p.id) });
     await document.fonts.load('96px Bangers');
     reseed('world');
     world = new World(new THREE.Scene());

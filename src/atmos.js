@@ -310,7 +310,7 @@ export class Atmosphere {
     f.t = 0; f.dur = dur; f.i = intensity;
   }
 
-  kickFringe(a) { this.fringe = Math.min(0.06, this.fringe + a); }
+  kickFringe(a) { this.fringe = Math.min(0.018, this.fringe + a * 0.35); }   // a slight print misregistration, not a lens glitch
 
   // A two-tone comic "impact frame" for the biggest hits: about 0.1 s, and
   // never more than one a second.
@@ -339,7 +339,7 @@ export class Atmosphere {
       this.grade.uniforms.uImpact.value = a < d ? (a < d * 0.6 ? 0.85 : 0.85 * (1 - (a - d * 0.6) / (d * 0.4))) : 0;
     }
     this.fringe = Math.max(0, this.fringe - dt * 0.12);
-    if (this.grade) this.grade.uniforms.uFringe.value = this.fringe + sprint * 0.018;
+    if (this.grade) this.grade.uniforms.uFringe.value = this.fringe + sprint * 0.006;
   }
 
   // frame timing decides whether this device keeps the post chain

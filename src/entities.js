@@ -21,22 +21,31 @@ const NEMESIS_PALETTE = () => ({
   glow: new THREE.Color(0xff2038), skin: new THREE.Color(0x3a2028), hair: new THREE.Color(0x120608), hairStreak: new THREE.Color(0xff2038),
 });
 
+const _lp = new THREE.Vector3();
 function makeLabelSprite(text, color = '#cfe0ff') {
   const c = document.createElement('canvas');
   c.width = 256; c.height = 64;
   const g = c.getContext('2d');
-  g.font = '700 30px system-ui, sans-serif';
+  // comic lettering: Bangers with an ink outline (loaded before the game starts, main.js)
+  g.font = '36px Bangers, Impact, "Arial Black", sans-serif';
   g.textAlign = 'center';
   g.textBaseline = 'middle';
-  g.shadowColor = 'rgba(0,0,0,0.85)';
-  g.shadowBlur = 8;
+  g.lineJoin = 'round';
+  g.lineWidth = 7;
+  g.strokeStyle = '#141018';
+  g.strokeText(text, 128, 33);
   g.fillStyle = color;
-  g.fillText(text, 128, 32);
+  g.fillText(text, 128, 33);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false });
   const spr = new THREE.Sprite(mat);
   spr.scale.set(3.4, 0.85, 1);
+  // a name right in front of the lens fills the screen: fade it out up close
+  spr.onBeforeRender = (r, sc, cam) => {
+    const d = cam.position.distanceTo(spr.getWorldPosition(_lp));
+    mat.opacity = Math.min(1, Math.max(0, (d - 5.5) / 3));
+  };
   return spr;
 }
 

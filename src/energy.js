@@ -31,15 +31,24 @@ float halftone(float I) {
   float d = length(fract(g) - 0.5);
   return 1.0 - smoothstep(-0.07, 0.07, d - 0.74 * sqrt(clamp(I, 0.0, 1.0)));
 }
-// intensity -> premultiplied colour. Hot centre: HDR and almost purely
-// additive (real light). Mid band: flat colour. Edge: dots. body = how solid
-// the flat part is.
+// intensity -> premultiplied colour, printed like a comic panel (the reskin's
+// cel look: flat inks, no airbrush): three hard bands.
+//   core  (I > 0.78)  a pale, slightly hot tint of the colour: it alone
+//                     catches a little bloom
+//   body  (I > 0.42)  the flat colour
+//   edge              solid print dots of the same colour, shrinking outward
+// body = how solid the flat band is (light layers keep it see-through).
 vec4 inkGlow(vec3 color, float I, float hdr, float body) {
-  float hot = smoothstep(0.42, 1.0, I);
-  float cov = I >= 0.42 ? 1.0 : halftone(I / 0.42);
-  vec3 glow = color * (1.0 + hdr * hot) + vec3(1.0, 0.97, 0.9) * hdr * pow(hot, 2.5);
-  float a = cov * mix(body, body * 0.25, hot);
-  return vec4(mix(color * a, glow, hot) * cov, a);
+  float aa = fwidth(I) * 0.75;
+  float core = smoothstep(0.78 - aa, 0.78 + aa, I);
+  float band = smoothstep(0.42 - aa, 0.42 + aa, I);
+  float dots = halftone(pow(clamp(I / 0.42, 0.0, 1.0), 1.35));
+  vec3 pale = mix(color, vec3(1.0, 0.98, 0.92), 0.72) * (1.0 + 0.3 * hdr);
+  // the flat band is a see-through colour hold (so a burst never blots out
+  // the fight behind it); the core and the dots are solid ink
+  float a = mix(dots * 0.9, mix(body, 0.92, core), band);
+  vec3 c = mix(color, pale, core);
+  return vec4(c * a, a);
 }`;
 
 // premultiplied blending: one draw can both tint (alpha) and add light
@@ -99,7 +108,7 @@ void main() {
     I *= smoothstep(0.0, 0.02, y);
   }
   if (I < 0.004) discard;
-  gl_FragColor = inkGlow(vColor, I, vHdr, 0.34);
+  gl_FragColor = inkGlow(vColor, I, vHdr, 0.38);
   ${CS}
 }`;
 
@@ -130,10 +139,12 @@ varying vec3 vColor; varying float vK; varying float vFl;
 void main() {
   float r = length(gl_PointCoord - 0.5) * 2.0;
   if (r >= 1.0) discard;
-  float core = 1.0 - smoothstep(0.0, 0.42, r);
-  float glow = pow(1.0 - r, 2.0);
-  vec3 col = (vColor * glow * 1.3 + vec3(1.0, 0.96, 0.86) * core * 2.4) * (1.0 - vK * vK) * vFl;
-  gl_FragColor = vec4(col, 0.0);
+  float fade = 1.0 - vK * vK;
+  if (r > 0.25 + 0.75 * fade) discard;               // shrinks as it cools
+  // a solid spark of colour; only fresh ones still have a small pale heart
+  float core = step(r, 0.34) * step(0.6, fade);
+  vec3 col = mix(vColor, vec3(1.0, 0.97, 0.88) * 1.1, core) * vFl;
+  gl_FragColor = vec4(col, 1.0);
   ${CS}
 }`;
 
@@ -159,7 +170,7 @@ void main() {
   // bright at the silhouette (a shell seen edge-on) and where it meets the street
   float I = (pow(f, 2.6) * 1.25 + (1.0 - smoothstep(0.0, 0.7, vY)) * 0.7 + 0.05) * env;
   if (I < 0.004) discard;
-  gl_FragColor = inkGlow(uColor, I, uHdr, 0.3);
+  gl_FragColor = inkGlow(uColor, I, uHdr, 0.22);
   ${CS}
 }`;
 
@@ -176,18 +187,20 @@ void main() {
   float x = abs(vUv.x);
   if (vA.x < 0.004) discard;
   if (vA.y > 0.5) {
-    // bolt: comic lightning. White-hot core, flat colour jacket, soft glow.
-    if (x < 0.2) gl_FragColor = vec4(vec3(1.0, 0.98, 0.93) * 2.8, 1.0) * vA.x;
-    else if (x < 0.46) gl_FragColor = vec4(vColor * 1.2, 0.95) * vA.x;
-    else gl_FragColor = vec4(vColor * pow(1.0 - (x - 0.46) / 0.54, 2.0) * 0.9 * vA.x, 0.0);
+    // bolt: comic lightning. Pale core, flat colour jacket, black ink edge.
+    float k = smoothstep(0.0, 0.25, vA.x);
+    if (x > 0.62 * k + 0.12) discard;                   // thins out as it dies
+    if (x < 0.18) gl_FragColor = vec4(vec3(1.0, 0.98, 0.93) * 1.25, 1.0);
+    else if (x < 0.44) gl_FragColor = vec4(vColor, 1.0);
+    else gl_FragColor = vec4(vec3(0.03, 0.025, 0.05), 1.0);
   } else {
     // trail: a streak of light, white-hot down the middle near the head, and
     // its tail (not its edge) breaks up into print dots as it dies
     float cov = vA.x >= 0.45 ? 1.0 : halftone(vA.x / 0.45);
     float prof = (1.0 - x * x); prof *= prof;
     float core = (1.0 - smoothstep(0.0, 0.3, x)) * smoothstep(0.35, 1.0, vA.x);
-    vec3 col = vColor * prof * (0.55 + 1.1 * vA.x) + vec3(1.0, 0.97, 0.9) * core * 1.6;
-    gl_FragColor = vec4(col * cov, 0.32 * prof * cov * vA.x);
+    vec3 col = vColor * prof * (0.6 + 0.6 * vA.x) + vec3(1.0, 0.97, 0.9) * core * 0.7;
+    gl_FragColor = vec4(col * cov, 0.55 * prof * cov * vA.x);
   }
   ${CS}
 }`;
@@ -222,11 +235,11 @@ void main() {
   if (vType < 0.5) {            // crater: broken ground, cracks lit from below
     body = vec3(0.045, 0.04, 0.06); bodyA = m.b * 0.5;
     ink = vec3(0.02, 0.018, 0.03); inkA = m.r * 0.95;
-    glow = vColor * m.g * heat * 2.1 + vec3(1.0, 0.95, 0.8) * m.g * m.r * heat * heat * 2.4;
+    glow = (vColor * smoothstep(0.22, 0.32, m.g) + vec3(1.0, 0.95, 0.8) * 0.6 * step(0.5, m.r * m.g)) * heat * 1.1;   // flat lit cracks
   } else if (vType < 1.5) {     // scorch: soot with hatching, a few cracks still burning
     body = vec3(0.035, 0.03, 0.035); bodyA = m.b * 0.78;
     ink = vec3(0.015, 0.012, 0.02); inkA = m.r * 0.9;
-    glow = vColor * m.g * heat * 2.6;
+    glow = vColor * smoothstep(0.22, 0.32, m.g) * heat * 1.15;
   } else {                      // frost: a pale sheet of ice with crystal lines
     body = vec3(0.72, 0.9, 1.0); bodyA = m.b * 0.4;
     ink = vec3(0.93, 0.98, 1.0); inkA = m.r * 0.8;

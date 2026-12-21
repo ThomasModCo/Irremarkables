@@ -17,7 +17,9 @@ import { World, box, cylinder, blob } from '../../src/world.js';
 import { Character } from '../../src/entities.js';
 import { loadAnimLib, ANIM } from '../../src/animlib.js';
 import { makePillMesh, makePotionMesh, makeTokenParts, PILL_COLORS, POTION_COLORS } from '../../src/collectibles.js';
-import { FX } from '../../src/fx.js';
+import { FX, FXC } from '../../src/fx.js';
+import { Energy } from '../../src/energy.js';
+import { VFX } from '../../src/vfx.js';
 import { BamText } from '../../src/bam.js';
 import { powerIcon } from '../../src/icons.js';
 import { LivingProp, LIVING } from '../../src/living.js';
@@ -29,7 +31,7 @@ const rad = THREE.MathUtils.degToRad;
 const hex = (n) => '#' + (n >>> 0).toString(16).padStart(6, '0');
 const r2 = (v) => Math.round(v * 100) / 100;
 const noop = () => {};
-const FX_BG = 0x1d2431;   // effects are additive, so they get an opaque night backdrop
+const FX_BG = 0x9cb0cc;   // a daylight street tone: the effects are printed opaque, as they are seen in game
 
 // ---------------------------------------------------------------------------
 // studio
@@ -977,59 +979,109 @@ add({
     };
   },
 });
+// Both VFX layers as the game runs them: the comic shapes (fx.js) and the
+// energy layer (energy.js: glows, sparks, blast domes, ground scars, bolts),
+// fired through the game's own recipes (vfx.js) against a stand-in game.
+function fxStage(scene, camPos = [0, 6, 16]) {
+  const before = new Set(scene.children);
+  const cam = new THREE.PerspectiveCamera(30, 16 / 9, 0.1, 200);
+  cam.position.set(...camPos);
+  const fx = new FX(scene, renderer);
+  const energy = new Energy(scene, renderer, cam);
+  const game = {
+    energy, fx, player: null, canvas: { clientWidth: 1, clientHeight: 1 }, project: () => null,
+    world: { groundHeightAt: () => 0 }, atmos: { impactFrame() {}, flash() {}, kickFringe() {} },
+  };
+  const vfx = new VFX(game);
+  const added = () => scene.children.filter((o) => !before.has(o));
+  return {
+    fx, energy, vfx,
+    step(n, each) { for (let i = 0; i < n; i++) { each?.(i, 1 / 60); fx.update(1 / 60); energy.update(1 / 60); } },
+    cleanup() { for (const o of added()) scene.remove(o); },
+  };
+}
+const FX_MATS = ['Points (comic shapes: flat colour + ink outline)', 'Energy layer (instanced glows, sparks, domes, ground scars, bolts; printed bands and halftone dots)'];
+
 add({
-  id: 'fx-fireball', name: 'Fireball', category: 'effects', sub: 'Potion / hunters', tags: ['fireball', 'fire', 'projectile', 'particles', 'explosion'],
-  desc: 'Projectile made entirely of particles: an orange core trail with yellow sparks. Explodes on contact with a 60-particle burst, a shockwave ring and a KABOOM.',
-  rows: [['Speed', '26 m/s (hunters: 22 m/s, homing)'], ['Blast', '7.5 m radius'], ['Trail per frame', '6 orange #ff7a3c (size 2.6) + 2 yellow #ffd166']],
-  swatches: [{ label: 'Fire', items: [['Core', 0xff7a3c], ['Sparks', 0xffd166]] }], variants: 'Single look.',
-  source: [{ file: 'src/game.js', symbol: 'launchFireball' }, { file: 'src/game.js', symbol: 'updateProjectiles' }, { file: 'src/fx.js', symbol: 'emit' }],
+  id: 'fx-fireball', name: 'Fireball', category: 'effects', sub: 'Potion / hunters', tags: ['fireball', 'fire', 'projectile', 'particles', 'explosion', 'halftone'],
+  desc: 'A comet of fire: inked flame teardrops and smoke puffs from the comic layer, wrapped in a burning ribbon that breaks into print dots at its tail, a flat orange glow with a pale core, and falling sparks. Explodes on contact (see Explosion).',
+  rows: [['Speed', '26 m/s (hunters: 22 m/s, homing)'], ['Trail per frame', '3 flame teardrops ' + hex(FXC.fireHot) + ' → ' + hex(FXC.fireDeep) + ', a white core dot, smoke puffs'], ['Energy', 'Ribbon ' + hex(FXC.fire) + ', glow ' + hex(FXC.fireHot) + ' every 45 ms, 2 sparks']],
+  swatches: [{ label: 'Fire', items: [['Hot', FXC.fireHot], ['Flame', FXC.fire], ['Deep', FXC.fireDeep], ['Smoke', FXC.smoke]] }], variants: 'Single look.',
+  source: [{ file: 'src/game.js', symbol: 'launchFireball' }, { file: 'src/game.js', symbol: 'updateProjectiles' }, { file: 'src/vfx.js', symbol: 'fireball(' }],
   async build({ scene }) {
-    const fx = new FX(scene);
-    const p = new V3(-7, 1.4, 0), dt = 1 / 60;
-    for (let i = 0; i < 26; i++) {
-      p.x += 26 * dt;
-      fx.emit(p.x, p.y, p.z, { count: 6, color: 0xff7a3c, speed: 2.5, life: 0.45, size: 2.6, gravity: 2, jitter: 0.35 });
-      fx.emit(p.x, p.y, p.z, { count: 2, color: 0xffd166, speed: 2, life: 0.3, size: 2 });
-      fx.update(dt);
-    }
+    const S = fxStage(scene, [-1.6, 2.2, 11]);
+    const pr = { pos: new V3(-7, 1.4, 0) };
+    S.vfx.fireballLaunch(pr.pos.x, pr.pos.y, pr.pos.z);
+    S.step(26, (i, dt) => {
+      pr.pos.x += 26 * dt;
+      const p = pr.pos;
+      S.vfx.fireball(pr, dt);
+      S.fx.emit(p.x, p.y, p.z, { count: 3, shape: 'flame', color: FXC.fireHot, color2: FXC.fireDeep, speed: 2, life: 0.4, size: 2.6, gravity: 3, jitter: 0.3 });
+      S.fx.emit(p.x, p.y, p.z, { count: 1, shape: 'dot', color: FXC.white, color2: FXC.fireHot, speed: 0.5, life: 0.12, size: 3.6, gravity: 0 });
+      if (i % 3 === 0) S.fx.emit(p.x, p.y + 0.2, p.z, { count: 1, shape: 'puff', color: FXC.smoke, color2: FXC.smokeDark, speed: 0.6, life: 0.7, size: 1.3, gravity: 1.5, drag: 2, grow: 2 });
+    });
     return {
       objs: [], subject: subjectAt([-2.5, 1.4, 0], [10, 3, 2]), noSize: true, noColors: true,
       views: [fxView({ w: 900, h: 420, camera: { pos: [-1.6, 2.2, 11], target: [-1.6, 1.4, 0] }, fov: 34, catcher: false })],
-      stats: { materials: ['Points (custom shader, additive)'] },
-      cleanup() { scene.remove(fx.points); },
+      stats: { materials: FX_MATS }, cleanup: S.cleanup,
     };
   },
 });
 add({
-  id: 'fx-landing', name: 'Superhero landing impact', category: 'effects', sub: 'Potion', tags: ['shockwave', 'ring', 'landing', 'meteor', 'impact', 'particles'],
-  desc: 'The Superhero Landing touchdown: gold and white shockwave rings, a burst of 60 gold particles, screen flash and shake, played over the landing pose. A gold ring also pulses on the ground below the player while they steer the drop.',
-  rows: [['Rings', 'Gold #ffd166 to 9 m over 0.7 s, white to 5 m over 0.5 s'], ['Burst', '60 particles, 12 m/s'], ['Kill radius', '8.5 m']],
-  swatches: [{ label: 'Impact', items: [['Gold', 0xffd166], ['White', 0xffffff]] }], variants: 'Single look.',
-  source: [{ file: 'src/game.js', symbol: 'superheroLanding' }, { file: 'src/fx.js', symbol: 'ring' }],
+  id: 'fx-explosion', name: 'Explosion', category: 'effects', sub: 'Fireball impact', tags: ['explosion', 'fire', 'blast', 'dome', 'scorch', 'halftone'],
+  desc: 'Where a fireball lands: a printed blast (pale core, flat orange body, halftone rim), a blast dome rolling through the street, a column of fire, a shower of sparks and a scorch mark with burning cracks that cool over ten seconds. In game a KABOOM and focus lines go with it.',
+  rows: [['Blast radius', '7.5 m'], ['Scorch', '9.5 m, cracks glow for 3.6 s, gone after 10 s'], ['Sparks', '48']],
+  swatches: [{ label: 'Fire', items: [['Hot', FXC.fireHot], ['Flame', FXC.fire], ['Deep', FXC.fireDeep]] }], variants: 'Single look.',
+  source: [{ file: 'src/vfx.js', symbol: 'explosion(' }, { file: 'src/energy.js', symbol: 'GLSL_INK' }],
+  async build({ scene }) {
+    const S = fxStage(scene, [0, 5, 22]);
+    S.vfx.explosion(0, 1.4, 0);
+    S.fx.emit(0, 1.4, 0, { count: 26, shape: 'flame', color: FXC.fireHot, color2: FXC.fireDeep, speed: 11, life: 0.65, size: 3, gravity: 4, drag: 2.5 });
+    S.fx.ring(0, 0, { color: FXC.fire, maxR: 7.5, dur: 0.5, burst: true });
+    S.step(9);
+    return {
+      objs: [], subject: subjectAt([0, 3, 0], [16, 9, 16]), noSize: true, noColors: true,
+      views: [fxView({ w: 900, h: 520, camera: { pos: [0, 5, 22], target: [0, 2.6, 0] }, fov: 42, catcher: false })],
+      stats: { materials: FX_MATS }, cleanup: S.cleanup,
+    };
+  },
+});
+add({
+  id: 'fx-landing', name: 'Superhero landing impact', category: 'effects', sub: 'Potion', tags: ['shockwave', 'ring', 'landing', 'meteor', 'impact', 'particles', 'crater'],
+  desc: 'The Superhero Landing touchdown: a gold pillar and blast dome, a printed gold flash, inked gold and white shockwave rings, dust puffs and flying slabs, gold bolts racing over the street and a cracked crater glowing at the centre. In game the frame also snaps to an impact panel and the camera shakes.',
+  rows: [['Rings', 'Gold ' + hex(FXC.gold) + ' to 9 m over 0.7 s, white to 5 m over 0.5 s'], ['Crater', '17.5 m, glows for 4.6 s'], ['Sparks', '72'], ['Kill radius', '8.5 m']],
+  swatches: [{ label: 'Impact', items: [['Gold', FXC.gold], ['Gold deep', FXC.goldDeep], ['Dust', FXC.dust]] }], variants: 'Single look.',
+  source: [{ file: 'src/game.js', symbol: 'superheroLanding' }, { file: 'src/vfx.js', symbol: 'landing(' }],
   async build({ scene }) {
     const ch = hero(scene, 'flight');
     settle(ch, 20);
     ch.anim.startOverride('superhero_landing', { mode: 'death', timeScale: 1, end: 1, fade: 0.001 });
     for (let i = 0; i < 40; i++) ch.update(1 / 60, i / 60);
-    const fx = new FX(scene);
-    fx.ring(0, 0, { color: 0xffd166, maxR: 9, dur: 0.7 });
-    fx.ring(0, 0, { color: 0xffffff, maxR: 5, dur: 0.5 });
-    fx.emit(0, 0.6, 0, { count: 60, color: 0xffd166, speed: 12, life: 0.8, size: 2.2 });
-    for (let i = 0; i < 12; i++) fx.update(1 / 60);
+    const S = fxStage(scene, [9, 9, 14]);
+    S.vfx.landing(0, 0);
+    S.fx.ring(0, 0, { color: FXC.gold, maxR: 9, dur: 0.7, burst: true });
+    S.fx.ring(0, 0, { color: FXC.white, maxR: 5, dur: 0.5 });
+    for (let i = 0; i < 18; i++) {
+      const a = (i / 18) * Math.PI * 2;
+      S.fx.emitDir(Math.sin(a) * 0.6, 0.35, Math.cos(a) * 0.6, new V3(Math.sin(a), 0.12, Math.cos(a)), { count: 1, shape: 'puff', color: FXC.dust, color2: FXC.dustDeep, speed: 10, life: 0.6, size: 1.8, cone: 0.1, drag: 3.5, grow: 1.9 });
+    }
+    S.fx.emit(0, 0.6, 0, { count: 12, shape: 'shard', color: 0xb8bec6, color2: 0x5d636c, speed: 11, life: 0.8, size: 1.2, gravity: -18, spin: 10 });
+    S.fx.burst(0, 1.0, 0, { color: FXC.gold, size: 3.4, dur: 0.26 });
+    S.step(12);
     return {
-      objs: heroObjs(ch), subject: subjectAt([0, 1, 0], [10, 2.5, 10]), noColors: true, noSize: true,
-      views: [fxView({ az: 25, el: 30, fov: 34, margin: 0.95 })],
-      measure: [], stats: { tris: 160, verts: 82, materials: ['Mesh rings (Basic, additive)', 'Points (custom shader, additive)'] },
-      cleanup() { ch.dispose(); },
+      objs: heroObjs(ch), subject: subjectAt([0, 1, 0], [12, 3, 12]), noColors: true, noSize: true,
+      views: [fxView({ az: 25, el: 30, fov: 38, margin: 0.95 })],
+      measure: [], stats: { materials: FX_MATS },
+      cleanup() { ch.dispose(); S.cleanup(); },
     };
   },
 });
 add({
-  id: 'fx-telekinesis', name: 'Telekinesis grip', category: 'effects', sub: 'Telekinesis', tags: ['telekinesis', 'aura', 'purple', 'particles', 'lift'],
-  desc: 'While Telekinesis holds a target it floats in a purple haze of rising sparks, with a ring pulsing on the ground every 0.3 s. Held heroes loop a flailing hit reaction.',
-  rows: [['Particles', '2 per frame, #c07bff, rising'], ['Ring', '2.2 m every 0.3 s'], ['Lift', '3 m up, then reeled in at 8 m/s and thrown at 27 m/s']],
-  swatches: [{ label: 'Telekinesis', items: [['Purple', 0xc07bff]] }], variants: 'Single look; also used on lifted props (cars, bins, benches).',
-  source: [{ file: 'src/game.js', symbol: 'updateTelekinesis' }],
+  id: 'fx-telekinesis', name: 'Telekinesis grip', category: 'effects', sub: 'Telekinesis', tags: ['telekinesis', 'aura', 'purple', 'particles', 'lift', 'bolt'],
+  desc: 'While Telekinesis holds a target, inked purple lightning arcs from the caster\'s hand to it, both ends glow, purple sparks spin up around the target and motes rise from the ground below. Held heroes loop a flailing hit reaction.',
+  rows: [['Bolt', 'Every 70 ms, ' + hex(FXC.tk) + ' with a pale core and ink edge'], ['Sparks', 'Comic spark stars ' + hex(FXC.tk) + ' → ' + hex(FXC.tkDeep)], ['Lift', '3 m up, then reeled in at 8 m/s and thrown at 27 m/s']],
+  swatches: [{ label: 'Telekinesis', items: [['Purple', FXC.tk], ['Deep', FXC.tkDeep]] }], variants: 'Single look; also used on lifted props (cars, bins, benches).',
+  source: [{ file: 'src/game.js', symbol: 'updateTelekinesis' }, { file: 'src/vfx.js', symbol: 'telekinesis(' }],
   async build({ scene }) {
     const caster = hero(scene, 'telekinesis');
     const victim = hero(scene, 'speed');
@@ -1038,45 +1090,47 @@ add({
     settle(caster, 10); settle(victim, 10);
     caster.cast('telekinesis', true);
     victim.setHeld(true);
-    const fx = new FX(scene);
-    for (let i = 0; i < 60; i++) {
-      caster.update(1 / 60, i / 60); victim.update(1 / 60, i / 60);
-      fx.emit(1.8, 2.2 + 1.2, 0, { count: 2, color: 0xc07bff, speed: 1.6, life: 0.45, size: 1.5, gravity: 2, jitter: 0.7 });
-      if (i % 18 === 0) fx.ring(1.8, 0, { color: 0xc07bff, maxR: 2.2, dur: 0.4 });
-      fx.update(1 / 60);
-    }
+    const S = fxStage(scene, [0, 3, 14]);
+    const pos = new V3(1.8, 2.2, 0);
+    S.step(60, (i, dt) => {
+      caster.update(dt, i / 60); victim.update(dt, i / 60);
+      S.vfx.telekinesis(caster, pos, dt);
+      S.fx.emit(pos.x, pos.y + 1.2, pos.z, { count: 1, shape: 'spark', color: FXC.tk, color2: FXC.tkDeep, speed: 1.6, life: 0.5, size: 1.2, gravity: 2, jitter: 0.7, spin: 5 });
+    });
     return {
       objs: [...heroObjs(caster), ...heroObjs(victim)], noColors: true, noSize: true,
       subject: subjectAt([0, 2.1, 0], [6.4, 4.6, 2.5]),
       views: [fxView({ az: 12, el: 10, fov: 28, margin: 0.9 })],
-      stats: { materials: ['Points (custom shader, additive)', 'Mesh rings (Basic, additive)'] },
-      cleanup() { caster.dispose(); victim.dispose(); },
+      stats: { materials: FX_MATS },
+      cleanup() { caster.dispose(); victim.dispose(); S.cleanup(); },
     };
   },
 });
 add({
-  id: 'fx-flame', name: 'Flame cone', category: 'effects', sub: 'Pyrokinesis', tags: ['fire', 'flame', 'pyro', 'cone', 'particles'],
-  desc: 'Pyrokinesis channels a roaring cone of orange flame with yellow cores straight ahead of the hero, incinerating anyone within 8.5 m inside the cone.',
-  rows: [['Emission', '10 orange #ff7a3c (size 2.6) + 3 yellow #ffd166 per frame'], ['Reach', '8.5 m, about 45° wide']],
-  swatches: [{ label: 'Flame', items: [['Flame', 0xff7a3c], ['Core', 0xffd166]] }], variants: 'Single look.',
-  source: [{ file: 'src/game.js', symbol: 'flameUntil' }, { file: 'src/fx.js', symbol: 'emitDir' }],
+  id: 'fx-flame', name: 'Flame cone', category: 'effects', sub: 'Pyrokinesis', tags: ['fire', 'flame', 'pyro', 'cone', 'particles', 'scorch'],
+  desc: 'Pyrokinesis pours a jet of inked flame teardrops with white-hot cores and rolling smoke straight ahead of the hero. Printed glows pulse at the hands and along the jet, sparks fly with it, and the road it passes over is left scorched with burning cracks.',
+  rows: [['Emission', '6 flames ' + hex(FXC.fireHot) + ' → ' + hex(FXC.fireDeep) + ' + 2 white cores per frame, smoke puffs'], ['Energy', 'Hand glow every 45 ms, jet glow every 90 ms, scorch every 0.33 s'], ['Reach', '8.5 m, about 45° wide']],
+  swatches: [{ label: 'Flame', items: [['Hot', FXC.fireHot], ['Flame', FXC.fire], ['Deep', FXC.fireDeep], ['Smoke', FXC.smoke]] }], variants: 'Single look.',
+  source: [{ file: 'src/game.js', symbol: 'flame cone (pyrokinesis channel)' }, { file: 'src/vfx.js', symbol: 'flame(' }],
   async build({ scene }) {
     const ch = hero(scene, 'pyro');
     ch.yaw = Math.PI / 2; ch.prevYaw = ch.yaw; ch.pos.set(-3, 0, 0);
     settle(ch, 10);
     ch.cast('pyro');
-    const fx = new FX(scene), d = new V3(1, 0.05, 0);
-    for (let i = 0; i < 30; i++) {
-      ch.update(1 / 60, i / 60);
-      fx.emitDir(-2, 1.3, 0, d, { count: 10, color: 0xff7a3c, speed: 15, life: 0.5, size: 2.6, cone: 0.22, gravity: 2 });
-      fx.emitDir(-2, 1.3, 0, d, { count: 3, color: 0xffd166, speed: 13, life: 0.35, size: 2, cone: 0.18 });
-      fx.update(1 / 60);
-    }
+    const S = fxStage(scene, [1.2, 2.4, 9.5]);
+    const d = new V3(1, 0.05, 0);
+    S.step(40, (i, dt) => {
+      ch.update(dt, i / 60);
+      S.vfx.flame(ch, d, dt);
+      S.fx.emitDir(ch.pos.x + d.x, 1.3, ch.pos.z + d.z, d, { count: 6, shape: 'flame', color: FXC.fireHot, color2: FXC.fireDeep, speed: 15, life: 0.5, size: 2.6, cone: 0.22, gravity: 3 });
+      S.fx.emitDir(ch.pos.x + d.x, 1.3, ch.pos.z + d.z, d, { count: 2, shape: 'flame', color: FXC.white, color2: FXC.fire, speed: 12, life: 0.3, size: 1.8, cone: 0.15 });
+      if (i % 3 === 0) S.fx.emitDir(ch.pos.x + d.x * 3, 1.8, ch.pos.z + d.z * 3, d, { count: 1, shape: 'puff', color: FXC.smoke, color2: FXC.smokeDark, speed: 5, life: 0.8, size: 1.6, cone: 0.3, gravity: 2, drag: 2, grow: 2.2 });
+    });
     return {
       objs: heroObjs(ch), subject: subjectAt([1.5, 1.2, 0], [10, 3, 3]), noColors: true, noSize: true,
       views: [fxView({ w: 900, h: 420, camera: { pos: [1.2, 2.4, 9.5], target: [1.2, 1.2, 0] }, fov: 36, catcher: false })],
-      stats: { materials: ['Points (custom shader, additive)'] },
-      cleanup() { ch.dispose(); },
+      stats: { materials: FX_MATS },
+      cleanup() { ch.dispose(); S.cleanup(); },
     };
   },
 });

@@ -872,7 +872,7 @@ function spiralTexture() {
   SPIRAL_TEX.colorSpace = THREE.SRGBColorSpace;
   return SPIRAL_TEX;
 }
-function makeSpiralEyes(g, H, glow) {
+export function makeSpiralEyes(g, H, glow) {
   const mat = new THREE.MeshBasicMaterial({ map: spiralTexture(), color: new THREE.Color(glow).lerp(new THREE.Color(0xffffff), 0.25) });
   const eyes = [];
   for (const s of [-1, 1]) {
@@ -884,7 +884,7 @@ function makeSpiralEyes(g, H, glow) {
   return g;
 }
 
-function makeSpiralDisc(g, H, glow) {
+export function makeSpiralDisc(g, H, glow) {
   const m = new THREE.Mesh(new THREE.CircleGeometry(0.058 * H, 24), new THREE.MeshBasicMaterial({ map: spiralTexture(), color: new THREE.Color(glow).lerp(new THREE.Color(0xffffff), 0.25) }));
   g.add(m);
   g.userData.animate = (t) => { m.rotation.z = -t * 2.4; };
@@ -892,7 +892,7 @@ function makeSpiralDisc(g, H, glow) {
 }
 
 // the timekeeper's chest: a clock face whose hands really go round
-function makeChestClock(g, H, P) {
+export function makeChestClock(g, H, P) {
   const face = new THREE.Mesh(new THREE.CircleGeometry(0.048 * H, 24), new THREE.MeshBasicMaterial({ color: 0xfff3d0 }));
   g.add(face);
   const ink = new THREE.MeshBasicMaterial({ color: 0x14121c });
@@ -917,7 +917,7 @@ function makeChestClock(g, H, P) {
 }
 
 // the heavyweight's own gravity: a tilted ring of light round the head, and rocks riding it
-function makeOrbit(g, H, P) {
+export function makeOrbit(g, H, P) {
   const tilt = new THREE.Group();
   tilt.rotation.set(Math.PI / 2 + 0.38, 0.2, 0);
   g.add(tilt);
@@ -941,7 +941,7 @@ function makeOrbit(g, H, P) {
 }
 
 // the animator's wind-up key, turning between the shoulder blades
-function makeWindupKey(g, H, P) {
+export function makeWindupKey(g, H, P) {
   const brass = new THREE.MeshStandardMaterial({ color: 0xe0b04a, roughness: 0.5, metalness: 0.1 });
   const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.011 * H, 0.011 * H, 0.08 * H, 8), brass);
   shaft.rotation.x = Math.PI / 2; shaft.position.z = -0.02 * H;

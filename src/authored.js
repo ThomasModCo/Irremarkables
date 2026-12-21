@@ -12,6 +12,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { ANIM } from './animlib.js';
 import { gradientMap, RIM_GLSL, KICKER_GLSL, HERO_BANDS } from './toon.js';
+import { makeSpiralEyes, makeSpiralDisc, makeChestClock, makeOrbit, makeWindupKey } from './rig.js';
 
 export const AUTHORED = { heroes: {}, props: {} };
 if (typeof window !== 'undefined') window.__authored = AUTHORED;   // test / debug hook
@@ -27,6 +28,9 @@ const MANIFEST = {
     telekinesis: 'models/hero-telekinesis.json', cryo: 'models/hero-cryo.json',
     teleport: 'models/hero-teleport.json', xray: 'models/hero-xray.json',
     shapeshift: 'models/hero-shapeshift.json', duplication: 'models/hero-duplication.json',
+    hypnosis: 'models/hero-hypnosis.json', sonic: 'models/hero-sonic.json',
+    chrono: 'models/hero-chrono.json', gravity: 'models/hero-gravity.json',
+    animation: 'models/hero-animation.json',
   },
   props: {
     car: 'models/prop-car.json', 'house-bungalow': 'models/house-bungalow.json',
@@ -376,8 +380,32 @@ export function buildAuthoredRig(arch, P, asset) {
     const k = i / 6 - 0.5;
     pins.push(chest.worldToLocal(new THREE.Vector3(k * shoulderX * 1.35, shoulderY + 0.35, back * 0.92)));
   }
+  // animated accessories (spinning specs, clock hands, orbit, wind-up key) stay
+  // procedural on top of the authored mesh; each pack measures where they sit
+  // (meta.mounts: bind-pose points in Mixamo units, optional radius r / eye spacing dx)
+  const extras = [];
+  const M = meta.mounts || {};
+  const Hu = ANIM.unitHeight;
+  const mount = (bone, p) => {
+    const g = new THREE.Group();
+    g.position.copy(bone.worldToLocal(new THREE.Vector3().fromArray(p)));
+    g.quaternion.copy(bone.getWorldQuaternion(new THREE.Quaternion()).invert());
+    bone.add(g);
+    return g;
+  };
+  const head = bones.mixamorigHead;
+  if (M.specs) {
+    const g = makeSpiralEyes(mount(head, M.specs.p), Hu, P.glow);
+    g.children.forEach((e, i) => { e.position.x = (i ? 1 : -1) * M.specs.dx; e.scale.setScalar(M.specs.r / (0.024 * Hu)); });
+    extras.push(g);
+  }
+  if (M.disc) { const g = makeSpiralDisc(mount(chest, M.disc.p), Hu, P.glow); g.scale.setScalar(M.disc.r / (0.058 * Hu)); extras.push(g); }
+  if (M.clock) { const g = makeChestClock(mount(chest, M.clock.p), Hu, P); g.scale.setScalar(M.clock.r / (0.048 * Hu)); extras.push(g); }
+  if (M.orbit) extras.push(makeOrbit(mount(head, M.orbit.p), Hu, P));
+  if (M.key) extras.push(makeWindupKey(mount(chest, M.key.p), Hu, P));
+
   return {
-    mesh, bones, extras: [], pins,
+    mesh, bones, extras, pins,
     H: ANIM.unitHeight, hipsYOffset: joints._hipsYOffset || 0,
     torsoRadius: torsoHalfW * 1.05,
     capeWidth: shoulderX * 1.35 * 2,

@@ -145,9 +145,11 @@ export class VFX {
   }
 
   token(x, z) {
-    const y = this.gy(x, z) + 1.1;
-    this.e.halo(x, y, z, { color: FXC.gold, size: 1.7, dur: 0.22, hdr: 1.8 });
-    this.e.embers(x, y, z, { count: 3, color: FXC.gold, speed: 2.2, life: 0.75, size: 0.075, lift: 1.6 });
+    // coins come in streams, and the flash sits on your own hero: keep it a
+    // small gold wink over the shoulder, not a disc of print dots over the body
+    const y = this.gy(x, z) + 2.25;
+    this.e.halo(x, y, z, { color: FXC.gold, size: 0.85, dur: 0.18, hdr: 1.4, grow: 0.5 });
+    this.e.embers(x, y - 0.6, z, { count: 3, color: FXC.gold, speed: 2.2, life: 0.6, size: 0.07, lift: 1.6 });
   }
 
   item(x, z, color) {

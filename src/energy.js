@@ -108,7 +108,7 @@ void main() {
     I *= smoothstep(0.0, 0.02, y);
   }
   if (I < 0.004) discard;
-  gl_FragColor = inkGlow(vColor, I, vHdr, 0.38);
+  gl_FragColor = inkGlow(vColor, I, vHdr, 0.38 * (1.0 - vK * vK));   // the colour hold thins out with the flash, no leftover rod
   ${CS}
 }`;
 
